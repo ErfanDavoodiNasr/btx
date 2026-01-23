@@ -1,0 +1,349 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+die() {
+  printf 'btx: %s\n' "$*" >&2
+  exit 1
+}
+
+usage() {
+  cat <<'USAGE'
+Usage: btx <command> [options] [args]
+
+Commands:
+  build        Compile, test (unless disabled), and package the main JAR
+  run          Build the project, then run the primary JAR (forwards args)
+  test         Execute the project's test phase only
+  install      Build the project and install artifacts to the local repository
+  build-group  Build Maven projects under one or more directories
+
+Options:
+  -st, --skip-tests  Disable test execution (build, run, install, build-group)
+  -o, --out <dir>    Move the built JAR into <dir> when a JAR is produced
+  --tar              Archive the JAR as .tar.gz (into target/ unless -o is set)
+  --zip              Archive the JAR as .zip (into target/ unless -o is set)
+  --rar              Archive the JAR as .rar (into target/ unless -o is set)
+  -h, --help   Show this help and exit
+  --           End of options; pass remaining args to the command
+USAGE
+  exit "${1:-1}"
+}
+
+MAVEN_CMD=${BTX_MVN:-mvn}
+JAVA_CMD=${BTX_JAVA:-java}
+TAR_CMD=${BTX_TAR:-tar}
+ZIP_CMD=${BTX_ZIP:-zip}
+RAR_CMD=${BTX_RAR:-rar}
+
+require_cmd() {
+  local tool=$1
+  case "$tool" in
+    */*)
+      [ -x "$tool" ] || die "missing required tool: $tool"
+      ;;
+    *)
+      command -v "$tool" >/dev/null 2>&1 || die "missing required tool: $tool"
+      ;;
+  esac
+}
+
+require_tools() {
+  require_cmd "$MAVEN_CMD"
+
+  if [ "$1" = "run" ]; then
+    require_cmd "$JAVA_CMD"
+  fi
+
+  if [ -n "$archive_format" ]; then
+    case "$archive_format" in
+      tar) require_cmd "$TAR_CMD" ;;
+      zip) require_cmd "$ZIP_CMD" ;;
+      rar) require_cmd "$RAR_CMD" ;;
+      *) die "unknown archive format: $archive_format" ;;
+    esac
+  fi
+}
+
+require_pom() {
+  [ -f "pom.xml" ] || die "pom.xml not found in $PWD"
+}
+
+parse_args() {
+  skip_tests=0
+  out_dir=
+  archive_format=
+  args=()
+
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -st|--skip-tests)
+        skip_tests=1
+        ;;
+      -o|--out)
+        shift
+        [ $# -gt 0 ] || die "missing argument for -o/--out"
+        out_dir=$1
+        ;;
+      --tar)
+        set_archive_format tar
+        ;;
+      --zip)
+        set_archive_format zip
+        ;;
+      --rar)
+        set_archive_format rar
+        ;;
+      -h|--help)
+        usage 0
+        ;;
+      --)
+        shift
+        while [ $# -gt 0 ]; do
+          args+=("$1")
+          shift
+        done
+        break
+        ;;
+      -*)
+        die "unknown flag: $1"
+        ;;
+      *)
+        args+=("$1")
+        ;;
+    esac
+    shift
+  done
+
+  arg_count=${#args[@]}
+}
+
+set_archive_format() {
+  format=$1
+  if [ -n "$archive_format" ] && [ "$archive_format" != "$format" ]; then
+    die "only one archive format can be selected"
+  fi
+  archive_format=$format
+}
+
+resolve_out_dir() {
+  out_dir_abs=
+  if [ -n "$out_dir" ]; then
+    case "$out_dir" in
+      /*) out_dir_abs=$out_dir ;;
+      *) out_dir_abs=$BASE_PWD/$out_dir ;;
+    esac
+  fi
+}
+
+run_maven_goal() {
+  goal=$1
+  if [ "$skip_tests" -eq 1 ]; then
+    "$MAVEN_CMD" clean "$goal" -DskipTests
+  else
+    "$MAVEN_CMD" clean "$goal"
+  fi
+}
+
+find_jar() {
+  target_dir=$1
+  [ -d "$target_dir" ] || die "missing target directory: $target_dir"
+
+  set -- "$target_dir"/*.jar
+  if [ ! -e "$1" ]; then
+    die "no JAR found in $target_dir"
+  fi
+
+  first_jar=
+  for jar in "$@"; do
+    [ -f "$jar" ] || continue
+    if [ -z "$first_jar" ]; then
+      first_jar=$jar
+    fi
+    case "$jar" in
+      *-sources.jar|*-javadoc.jar|*-tests.jar|*-test.jar|*-original.jar) ;;
+      *)
+        printf '%s\n' "$jar"
+        return 0
+        ;;
+    esac
+  done
+
+  if [ -z "$first_jar" ]; then
+    die "no JAR found in $target_dir"
+  fi
+
+  printf '%s\n' "$first_jar"
+}
+
+package_jar() {
+  jar_path=$1
+  archive_base=$2
+  dest_dir=$3
+
+  jar_dir=$(dirname "$jar_path")
+  jar_name=$(basename "$jar_path")
+
+  if [ -z "$dest_dir" ]; then
+    dest_dir=$jar_dir
+  fi
+
+  mkdir -p "$dest_dir"
+  case "$archive_format" in
+    tar)
+      archive="${archive_base}.tar.gz"
+      "$TAR_CMD" -czf "$dest_dir/$archive" -C "$jar_dir" "$jar_name"
+      ;;
+    zip)
+      archive="${archive_base}.zip"
+      "$ZIP_CMD" -j "$dest_dir/$archive" "$jar_path"
+      ;;
+    rar)
+      archive="${archive_base}.rar"
+      "$RAR_CMD" a -ep "$dest_dir/$archive" "$jar_path"
+      ;;
+    *)
+      die "unknown archive format: $archive_format"
+      ;;
+  esac
+}
+
+move_jar() {
+  jar_path=$1
+  dest_dir=$2
+  mkdir -p "$dest_dir"
+  mv -f "$jar_path" "$dest_dir/"
+}
+
+output_artifact() {
+  jar_path=$1
+  jar_name=$(basename "$jar_path")
+  archive_base=${jar_name%.jar}
+
+  if [ -n "$archive_format" ]; then
+    package_jar "$jar_path" "$archive_base" "$out_dir_abs"
+    return
+  fi
+
+  if [ -n "$out_dir_abs" ]; then
+    move_jar "$jar_path" "$out_dir_abs"
+  fi
+}
+
+cmd_build() {
+  require_pom
+  run_maven_goal package
+  if [ -n "$archive_format" ] || [ -n "$out_dir_abs" ]; then
+    jar_path=$(find_jar target)
+    output_artifact "$jar_path"
+  fi
+}
+
+cmd_run() {
+  require_pom
+  run_maven_goal package
+  jar_path=$(find_jar target)
+  "$JAVA_CMD" -jar "$jar_path" "${args[@]}"
+}
+
+cmd_test() {
+  require_pom
+  "$MAVEN_CMD" clean test
+}
+
+cmd_install() {
+  require_pom
+  run_maven_goal install
+  if [ -n "$archive_format" ] || [ -n "$out_dir_abs" ]; then
+    jar_path=$(find_jar target)
+    output_artifact "$jar_path"
+  fi
+}
+
+build_project() {
+  proj_dir=$1
+  (
+    cd "$proj_dir" || exit 1
+    run_maven_goal package
+    if [ -n "$archive_format" ] || [ -n "$out_dir_abs" ]; then
+      jar_path=$(find_jar target)
+      output_artifact "$jar_path"
+    fi
+  )
+}
+
+process_group_path() {
+  group_path=$1
+  [ -d "$group_path" ] || die "directory not found: $group_path"
+
+  found=0
+  while IFS= read -r pom; do
+    found=1
+    proj_dir=$(dirname "$pom")
+    build_project "$proj_dir"
+  done < <(find "$group_path" -type d -name target -prune -o -type f -name "pom.xml" -print)
+
+  [ "$found" -eq 1 ] || die "no pom.xml files found under: $group_path"
+}
+
+cmd_build_group() {
+  if [ "$arg_count" -eq 0 ]; then
+    process_group_path "."
+    return
+  fi
+
+  for path in "${args[@]}"; do
+    process_group_path "$path"
+  done
+}
+
+main() {
+  if [ $# -eq 0 ]; then
+    usage 1
+  fi
+
+  case "$1" in
+    -h|--help)
+      usage 0
+      ;;
+  esac
+
+  cmd=$1
+  shift
+
+  parse_args "$@"
+  BASE_PWD=$(pwd)
+  resolve_out_dir
+
+  require_tools "$cmd"
+
+  case "$cmd" in
+    build)
+      [ "$arg_count" -eq 0 ] || die "unexpected arguments for build"
+      cmd_build
+      ;;
+    run)
+      [ -z "$out_dir" ] || die "-o/--out is only supported for build, install, and build-group"
+      [ -z "$archive_format" ] || die "archive options are only supported for build, install, and build-group"
+      cmd_run
+      ;;
+    test)
+      [ "$skip_tests" -eq 0 ] || die "-st/--skip-tests is not valid for test"
+      [ -z "$out_dir" ] || die "-o/--out is only supported for build, install, and build-group"
+      [ -z "$archive_format" ] || die "archive options are only supported for build, install, and build-group"
+      [ "$arg_count" -eq 0 ] || die "unexpected arguments for test"
+      cmd_test
+      ;;
+    install)
+      [ "$arg_count" -eq 0 ] || die "unexpected arguments for install"
+      cmd_install
+      ;;
+    build-group)
+      cmd_build_group
+      ;;
+    *)
+      die "unknown command: $cmd"
+      ;;
+  esac
+}
+
+main "$@"
