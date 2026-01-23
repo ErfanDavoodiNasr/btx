@@ -1,0 +1,63 @@
+#compdef btx
+
+_arguments -s -C \
+  '(-h --help)'{-h,--help}'[Show help]' \
+  '1:command:(build run test install build-group)' \
+  '*::arg:->args'
+
+case $state in
+  args)
+    case $words[2] in
+      build)
+        _arguments -s \
+          '-st[Disable test execution]' \
+          '--skip-tests[Disable test execution]' \
+          '-h[Show help]' \
+          '--help[Show help]' \
+          '-o[Output directory]:directory:_files -/' \
+          '--out[Output directory]:directory:_files -/' \
+          '--tar[Create .tar.gz archive]' \
+          '--zip[Create .zip archive]' \
+          '--rar[Create .rar archive]'
+        ;;
+      run)
+        _arguments -s \
+          '-st[Disable test execution]' \
+          '--skip-tests[Disable test execution]' \
+          '-h[Show help]' \
+          '--help[Show help]' \
+          '*:jar args:_files'
+        ;;
+      test)
+        _arguments -s \
+          '-h[Show help]' \
+          '--help[Show help]'
+        ;;
+      install)
+        _arguments -s \
+          '-st[Disable test execution]' \
+          '--skip-tests[Disable test execution]' \
+          '-h[Show help]' \
+          '--help[Show help]' \
+          '-o[Output directory]:directory:_files -/' \
+          '--out[Output directory]:directory:_files -/' \
+          '--tar[Create .tar.gz archive]' \
+          '--zip[Create .zip archive]' \
+          '--rar[Create .rar archive]'
+        ;;
+      build-group)
+        _arguments -s \
+          '-st[Disable test execution]' \
+          '--skip-tests[Disable test execution]' \
+          '-h[Show help]' \
+          '--help[Show help]' \
+          '-o[Output directory]:directory:_files -/' \
+          '--out[Output directory]:directory:_files -/' \
+          '--tar[Create .tar.gz archive]' \
+          '--zip[Create .zip archive]' \
+          '--rar[Create .rar archive]' \
+          '*:projects directory:_files -/'
+        ;;
+    esac
+    ;;
+esac
