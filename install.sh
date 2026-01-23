@@ -22,6 +22,19 @@ need_cmd() {
   command -v "$1" >/dev/null 2>&1
 }
 
+ensure_rc_file() {
+  rc_file=$1
+  if [ -e "$rc_file" ] && [ ! -f "$rc_file" ]; then
+    die "rc path is not a file: $rc_file"
+  fi
+  if [ -e "$rc_file" ] && [ ! -w "$rc_file" ]; then
+    die "rc file is not writable: $rc_file"
+  fi
+  if [ ! -e "$rc_file" ]; then
+    touch "$rc_file" 2>/dev/null || die "unable to create rc file: $rc_file"
+  fi
+}
+
 if need_cmd curl; then
   fetch() {
     curl -fsSL "$1" -o "$2"
@@ -78,6 +91,7 @@ case "$shell_name" in
     ;;
 esac
 
+ensure_rc_file "$path_rc"
 if ! grep -F "$INSTALL_DIR" "$path_rc" >/dev/null 2>&1; then
   {
     printf '\n# btx installer\n'
@@ -90,6 +104,7 @@ bash_rc="$HOME/.bashrc"
 if [ "$os" = "Darwin" ] && [ -f "$HOME/.bash_profile" ]; then
   bash_rc="$HOME/.bash_profile"
 fi
+ensure_rc_file "$bash_rc"
 if ! grep -F ".bash_completion.d/btx" "$bash_rc" >/dev/null 2>&1; then
   {
     printf '\n# btx completion\n'
@@ -98,6 +113,7 @@ if ! grep -F ".bash_completion.d/btx" "$bash_rc" >/dev/null 2>&1; then
 fi
 
 zsh_rc="$HOME/.zshrc"
+ensure_rc_file "$zsh_rc"
 if ! grep -F ".zsh/completions" "$zsh_rc" >/dev/null 2>&1; then
   {
     printf '\n# btx completion\n'
