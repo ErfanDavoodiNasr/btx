@@ -153,26 +153,24 @@ find_jar() {
     die "no JAR found in $target_dir"
   fi
 
-  first_jar=
+  main_jar=
   for jar in "$@"; do
     [ -f "$jar" ] || continue
-    if [ -z "$first_jar" ]; then
-      first_jar=$jar
-    fi
     case "$jar" in
       *-sources.jar|*-javadoc.jar|*-tests.jar|*-test.jar|*-original.jar) ;;
       *)
-        printf '%s\n' "$jar"
-        return 0
+        if [ -z "$main_jar" ]; then
+          main_jar=$jar
+        fi
         ;;
     esac
   done
 
-  if [ -z "$first_jar" ]; then
-    die "no JAR found in $target_dir"
+  if [ -z "$main_jar" ]; then
+    die "no primary JAR found in $target_dir (only auxiliary artifacts present)"
   fi
 
-  printf '%s\n' "$first_jar"
+  printf '%s\n' "$main_jar"
 }
 
 package_jar() {
