@@ -47,7 +47,7 @@ What this script does:
 - Detects the OS (macOS or Linux).
 - Uses curl or wget to download installer files.
 - Downloads `btx`, `_btx`, and `btx-completion.bash` from GitHub.
-- Installs `btx` into `~/.local/bin`.
+- Installs `btx` into `~/.local/bin` (or `BTX_INSTALL_DIR`).
 - Updates your shell rc file to include the install dir on `PATH`.
 - Enables bash and zsh completion.
 

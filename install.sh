@@ -16,7 +16,7 @@ case "$os" in
 esac
 
 BTX_BASE_URL=https://raw.githubusercontent.com/ErfanDavoodiNasr/btx/master
-INSTALL_DIR=$HOME/.local/bin
+INSTALL_DIR=${BTX_INSTALL_DIR:-$HOME/.local/bin}
 
 need_cmd() {
   command -v "$1" >/dev/null 2>&1
