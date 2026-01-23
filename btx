@@ -34,6 +34,7 @@ JAVA_CMD=${BTX_JAVA:-java}
 TAR_CMD=${BTX_TAR:-tar}
 ZIP_CMD=${BTX_ZIP:-zip}
 RAR_CMD=${BTX_RAR:-rar}
+no_clobber=0
 
 require_cmd() {
   local tool=$1
@@ -189,15 +190,27 @@ package_jar() {
   case "$archive_format" in
     tar)
       archive="${archive_base}.tar.gz"
-      "$TAR_CMD" -czf "$dest_dir/$archive" -C "$jar_dir" "$jar_name"
+      dest_path="$dest_dir/$archive"
+      if [ "$no_clobber" -eq 1 ] && [ -n "$out_dir_abs" ] && [ "$dest_dir" = "$out_dir_abs" ] && [ -e "$dest_path" ]; then
+        die "artifact already exists in output directory: $dest_path"
+      fi
+      "$TAR_CMD" -czf "$dest_path" -C "$jar_dir" "$jar_name"
       ;;
     zip)
       archive="${archive_base}.zip"
-      "$ZIP_CMD" -j "$dest_dir/$archive" "$jar_path"
+      dest_path="$dest_dir/$archive"
+      if [ "$no_clobber" -eq 1 ] && [ -n "$out_dir_abs" ] && [ "$dest_dir" = "$out_dir_abs" ] && [ -e "$dest_path" ]; then
+        die "artifact already exists in output directory: $dest_path"
+      fi
+      "$ZIP_CMD" -j "$dest_path" "$jar_path"
       ;;
     rar)
       archive="${archive_base}.rar"
-      "$RAR_CMD" a -ep "$dest_dir/$archive" "$jar_path"
+      dest_path="$dest_dir/$archive"
+      if [ "$no_clobber" -eq 1 ] && [ -n "$out_dir_abs" ] && [ "$dest_dir" = "$out_dir_abs" ] && [ -e "$dest_path" ]; then
+        die "artifact already exists in output directory: $dest_path"
+      fi
+      "$RAR_CMD" a -ep "$dest_path" "$jar_path"
       ;;
     *)
       die "unknown archive format: $archive_format"
@@ -209,6 +222,10 @@ move_jar() {
   jar_path=$1
   dest_dir=$2
   mkdir -p "$dest_dir"
+  dest_path="$dest_dir/$(basename "$jar_path")"
+  if [ "$no_clobber" -eq 1 ] && [ -n "$out_dir_abs" ] && [ "$dest_dir" = "$out_dir_abs" ] && [ -e "$dest_path" ]; then
+    die "artifact already exists in output directory: $dest_path"
+  fi
   mv -f "$jar_path" "$dest_dir/"
 }
 
@@ -284,6 +301,7 @@ process_group_path() {
 }
 
 cmd_build_group() {
+  no_clobber=1
   if [ "$arg_count" -eq 0 ]; then
     process_group_path "."
     return
