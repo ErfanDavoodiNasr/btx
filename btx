@@ -312,16 +312,16 @@ main() {
   BASE_PWD=$(pwd)
   resolve_out_dir
 
-  require_tools "$cmd"
-
   case "$cmd" in
     build)
       [ "$arg_count" -eq 0 ] || die "unexpected arguments for build"
+      require_tools "$cmd"
       cmd_build
       ;;
     run)
       [ -z "$out_dir" ] || die "-o/--out is only supported for build, install, and build-group"
       [ -z "$archive_format" ] || die "archive options are only supported for build, install, and build-group"
+      require_tools "$cmd"
       cmd_run
       ;;
     test)
@@ -329,13 +329,16 @@ main() {
       [ -z "$out_dir" ] || die "-o/--out is only supported for build, install, and build-group"
       [ -z "$archive_format" ] || die "archive options are only supported for build, install, and build-group"
       [ "$arg_count" -eq 0 ] || die "unexpected arguments for test"
+      require_tools "$cmd"
       cmd_test
       ;;
     install)
       [ "$arg_count" -eq 0 ] || die "unexpected arguments for install"
+      require_tools "$cmd"
       cmd_install
       ;;
     build-group)
+      require_tools "$cmd"
       cmd_build_group
       ;;
     *)
