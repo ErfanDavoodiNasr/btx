@@ -15,7 +15,7 @@ case "$os" in
   *) die "unsupported OS: $os" ;;
 esac
 
-BTX_BASE_URL=https://raw.githubusercontent.com/ErfanDavoodiNasr/btx/main
+BTX_BASE_URL=https://raw.githubusercontent.com/ErfanDavoodiNasr/btx/master
 INSTALL_DIR=$HOME/.local/bin
 
 need_cmd() {

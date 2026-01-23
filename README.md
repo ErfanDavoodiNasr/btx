@@ -35,7 +35,7 @@ Override tool paths when needed (useful for `./mvnw` or custom Java installs):
 
 ### Quick install
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ErfanDavoodiNasr/btx/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/ErfanDavoodiNasr/btx/master/install.sh | bash
 ```
 
 What this script does:
