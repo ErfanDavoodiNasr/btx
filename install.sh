@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+printf 'btx installer starting...\n'
+
+die() {
+  printf 'btx-install: %s\n' "$*" >&2
+  exit 1
+}
+
+os=$(uname -s)
+arch=$(uname -m)
+case "$os" in
+  Darwin|Linux) ;;
+  *) die "unsupported OS: $os" ;;
+esac
+
+BTX_BASE_URL=https://raw.githubusercontent.com/ErfanDavoodiNasr/btx/main
+INSTALL_DIR=$HOME/.local/bin
+
+need_cmd() {
+  command -v "$1" >/dev/null 2>&1
+}
+
+if need_cmd curl; then
+  fetch() {
+    curl -fsSL "$1" -o "$2"
+  }
+elif need_cmd wget; then
+  fetch() {
+    wget -qO "$2" "$1"
+  }
+else
+  die "curl or wget is required"
+fi
+
+tmp_dir=$(mktemp -d)
+cleanup() {
+  rm -rf "$tmp_dir"
+}
+trap cleanup EXIT
+
+fetch "$BTX_BASE_URL/btx" "$tmp_dir/btx"
+fetch "$BTX_BASE_URL/_btx" "$tmp_dir/_btx"
+fetch "$BTX_BASE_URL/btx-completion.bash" "$tmp_dir/btx-completion.bash"
+
+mkdir -p "$INSTALL_DIR"
+if need_cmd install; then
+  install -m 755 "$tmp_dir/btx" "$INSTALL_DIR/btx"
+else
+  cp "$tmp_dir/btx" "$INSTALL_DIR/btx"
+  chmod 755 "$INSTALL_DIR/btx"
+fi
+
+bash_dir="$HOME/.bash_completion.d"
+mkdir -p "$bash_dir"
+cp "$tmp_dir/btx-completion.bash" "$bash_dir/btx"
+
+zsh_dir="$HOME/.zsh/completions"
+mkdir -p "$zsh_dir"
+cp "$tmp_dir/_btx" "$zsh_dir/_btx"
+
+shell_name=$(basename "${SHELL:-}")
+path_rc=""
+case "$shell_name" in
+  zsh)
+    path_rc="$HOME/.zshrc"
+    ;;
+  bash)
+    if [ "$os" = "Darwin" ] && [ -f "$HOME/.bash_profile" ]; then
+      path_rc="$HOME/.bash_profile"
+    else
+      path_rc="$HOME/.bashrc"
+    fi
+    ;;
+  *)
+    path_rc="$HOME/.profile"
+    ;;
+esac
+
+if ! grep -F "$INSTALL_DIR" "$path_rc" >/dev/null 2>&1; then
+  {
+    printf '\n# btx installer\n'
+    printf 'export PATH="%s:$PATH"\n' "$INSTALL_DIR"
+  } >> "$path_rc"
+fi
+export PATH="$INSTALL_DIR:$PATH"
+
+bash_rc="$HOME/.bashrc"
+if [ "$os" = "Darwin" ] && [ -f "$HOME/.bash_profile" ]; then
+  bash_rc="$HOME/.bash_profile"
+fi
+if ! grep -F ".bash_completion.d/btx" "$bash_rc" >/dev/null 2>&1; then
+  {
+    printf '\n# btx completion\n'
+    printf '[ -f "$HOME/.bash_completion.d/btx" ] && . "$HOME/.bash_completion.d/btx"\n'
+  } >> "$bash_rc"
+fi
+
+zsh_rc="$HOME/.zshrc"
+if ! grep -F ".zsh/completions" "$zsh_rc" >/dev/null 2>&1; then
+  {
+    printf '\n# btx completion\n'
+    printf 'fpath=(~/.zsh/completions $fpath)\n'
+    printf 'autoload -Uz compinit && compinit\n'
+  } >> "$zsh_rc"
+fi
+
+printf 'Detected OS: %s (%s)\n' "$os" "$arch"
+printf 'Installed btx to: %s\n' "$INSTALL_DIR/btx"
+printf 'Restart your shell to load PATH and completions.\n'
