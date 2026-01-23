@@ -1,12 +1,15 @@
 # btx (Build Tool Extended)
 
-Lightweight wrapper around Maven CLIs to simplify building, running, testing, and installing single-project or directory-based collections of Java artifacts.
+Lightweight wrapper around Maven CLIs to simplify building, running, testing, and installing single-project or
+directory-based collections of Java artifacts.
 
 ## Why use `btx`?
 
-- Thin wrapper that enforces consistent `mvn clean …` workflows, optional test skipping, and artifact collection/archiving.
+- Thin wrapper that enforces consistent `mvn clean …` workflows, optional test skipping, and artifact
+  collection/archiving.
 - Works across single-project directories and sets of directories (`build-group`) without having to write shell loops.
-- Provides more convenient predefined options than firing Maven directly while still respecting Maven conventions and artifacts.
+- Provides more convenient predefined options than firing Maven directly while still respecting Maven conventions and
+  artifacts.
 
 ## Prerequisites
 
@@ -34,6 +37,7 @@ Override tool paths when needed (useful for `./mvnw` or custom Java installs):
 ## Installation
 
 ### Quick install
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ErfanDavoodiNasr/btx/master/install.sh | bash
 ```
@@ -95,18 +99,19 @@ Run `btx -h` or `btx --help` for the same summary when you forget the supported 
 
 ### Supported commands
 
-| Command | Description |
-| --- | --- |
-| `build` | `mvn clean package`; packages the main artifact after running tests (unless `-st`). |
-| `run` | Builds the project then executes `java -jar <artifact>`; extra args are forwarded to the JAR. |
-| `test` | `mvn clean test`; useful when you only want the verification phase. |
-| `install` | `mvn clean install`; installs artifacts into your local Maven repository. |
+| Command                 | Description                                                                                                                             |
+|-------------------------|-----------------------------------------------------------------------------------------------------------------------------------------|
+| `build`                 | `mvn clean package`; packages the main artifact after running tests (unless `-st`).                                                     |
+| `run`                   | Builds the project then executes `java -jar <artifact>`; extra args are forwarded to the JAR.                                           |
+| `test`                  | `mvn clean test`; useful when you only want the verification phase.                                                                     |
+| `install`               | `mvn clean install`; installs artifacts into your local Maven repository.                                                               |
 | `build-group [dir ...]` | Recursively finds `pom.xml` files under each provided directory (current directory when omitted) and runs `mvn clean package` for each. |
 
 ### Options
 
 - `-st`, `--skip-tests` – skip tests for `build`, `run`, `install`, and `build-group`.
-- `-o`, `--out <dir>` – move the built JAR (first non-test, non-sources artifact found in `target/`) into `<dir>`; fails if only auxiliary artifacts exist; directories are created as needed.
+- `-o`, `--out <dir>` – move the built JAR (first non-test, non-sources artifact found in `target/`) into `<dir>`; fails
+  if only auxiliary artifacts exist; directories are created as needed.
 - `--tar` – produce a `.tar.gz` archive; stored in `target/` unless `--out` is provided (the JAR stays in `target/`).
 - `--zip` – produce a `.zip` archive; stored in `target/` unless `--out` is provided (the JAR stays in `target/`).
 - `--rar` – produce a `.rar` archive; stored in `target/` unless `--out` is provided (the JAR stays in `target/`).
@@ -117,14 +122,19 @@ Run `btx -h` or `btx --help` for the same summary when you forget the supported 
 
 - Commands that target a single project require a `pom.xml` in the current directory.
 - `run` passes any trailing arguments to the `java -jar` invocation (use `--` when your args start with `-`).
-- `build-group` reuses Maven `clean package` for every directory containing a `pom.xml` that `find` discovers; in multi-module roots this may skip the reactor order, so prefer `btx build` from the root for multi-module coordination.
-- `--tar`, `--zip`, and `--rar` only work when the build outputs a JAR in `target/`; `pom` packaging or artifact-less modules will simply fail to produce a file.
-- `--tar` creates `<artifact-name>.tar.gz`, `--zip` creates `<artifact-name>.zip`, and `--rar` creates `<artifact-name>.rar` using the JAR basename (includes the version).
-- With `--out` and an archive option together, the archive is written into `<dir>`; without `--out`, it stays in `target/`.
+- `build-group` reuses Maven `clean package` for every directory containing a `pom.xml` that `find` discovers; in
+  multi-module roots this may skip the reactor order, so prefer `btx build` from the root for multi-module coordination.
+- `--tar`, `--zip`, and `--rar` only work when the build outputs a JAR in `target/`; `pom` packaging or artifact-less
+  modules will simply fail to produce a file.
+- `--tar` creates `<artifact-name>.tar.gz`, `--zip` creates `<artifact-name>.zip`, and `--rar` creates
+  `<artifact-name>.rar` using the JAR basename (includes the version).
+- With `--out` and an archive option together, the archive is written into `<dir>`; without `--out`, it stays in
+  `target/`.
 
 ## Auto-completion (optional but helpful)
 
-If you used the quick installer, completion is already configured. Use the steps below only if you are installing manually.
+If you used the quick installer, completion is already configured. Use the steps below only if you are installing
+manually.
 
 ### Bash
 
