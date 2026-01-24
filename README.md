@@ -7,7 +7,8 @@ directory-based collections of Java artifacts.
 
 - Thin wrapper that enforces consistent `mvn clean …` workflows, optional test skipping, and artifact
   collection/archiving.
-- Works across single-project directories and sets of directories (`build-group`) without having to write shell loops.
+- Works across single-project directories and sets of directories (`build-group`), including parallel builds, without
+  having to write shell loops.
 - Provides more convenient predefined options than firing Maven directly while still respecting Maven conventions and
   artifacts.
 
@@ -115,6 +116,7 @@ Run `btx -h` or `btx --help` for the same summary when you forget the supported 
 - `--tar` – produce a `.tar.gz` archive; stored in `target/` unless `--out` is provided (the JAR stays in `target/`).
 - `--zip` – produce a `.zip` archive; stored in `target/` unless `--out` is provided (the JAR stays in `target/`).
 - `--rar` – produce a `.rar` archive; stored in `target/` unless `--out` is provided (the JAR stays in `target/`).
+- `-j`, `--jobs <n>` – run `build-group` in parallel with up to `<n>` jobs (implies `--skip-tests`).
 - `-h`, `--help` – show help text and exit.
 - `--` – marks the end of option parsing; any following arguments are passed directly to the command's argument list.
 
@@ -124,6 +126,7 @@ Run `btx -h` or `btx --help` for the same summary when you forget the supported 
 - `run` passes any trailing arguments to the `java -jar` invocation (use `--` when your args start with `-`).
 - `build-group` reuses Maven `clean package` for every directory containing a `pom.xml` that `find` discovers; in
   multi-module roots this may skip the reactor order, so prefer `btx build` from the root for multi-module coordination.
+- `--jobs` runs `build-group` in parallel and automatically skips tests.
 - `--tar`, `--zip`, and `--rar` only work when the build outputs a JAR in `target/`; `pom` packaging or artifact-less
   modules will simply fail to produce a file.
 - `--tar` creates `<artifact-name>.tar.gz`, `--zip` creates `<artifact-name>.zip`, and `--rar` creates

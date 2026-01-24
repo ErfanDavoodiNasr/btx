@@ -49,6 +49,8 @@ case $state in
         _arguments -s \
           '-st[Disable test execution]' \
           '--skip-tests[Disable test execution]' \
+          '-j[Parallel jobs]:jobs' \
+          '--jobs[Parallel jobs]:jobs' \
           '-h[Show help]' \
           '--help[Show help]' \
           '-o[Output directory]:directory:_files -/' \

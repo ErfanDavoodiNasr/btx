@@ -23,6 +23,7 @@ Options:
   --tar              Archive the JAR as .tar.gz (into target/ unless -o is set)
   --zip              Archive the JAR as .zip (into target/ unless -o is set)
   --rar              Archive the JAR as .rar (into target/ unless -o is set)
+  -j, --jobs <n>     Parallel build-group jobs (implies --skip-tests)
   -h, --help   Show this help and exit
   --           End of options; pass remaining args to the command
 USAGE
@@ -73,6 +74,7 @@ parse_args() {
   skip_tests=0
   out_dir=
   archive_format=
+  jobs_limit=1
   args=()
 
   while [ $# -gt 0 ]; do
@@ -93,6 +95,15 @@ parse_args() {
         ;;
       --rar)
         set_archive_format rar
+        ;;
+      -j|--jobs)
+        shift
+        [ $# -gt 0 ] || die "missing argument for -j/--jobs"
+        jobs_limit=$1
+        case "$jobs_limit" in
+          ''|*[!0-9]*) die "invalid jobs value: $jobs_limit" ;;
+        esac
+        [ "$jobs_limit" -ge 1 ] || die "jobs must be >= 1"
         ;;
       -h|--help)
         usage 0
@@ -305,7 +316,7 @@ record_group_path_error() {
   build_group_group_error_reasons+=("$reason")
 }
 
-process_group_path() {
+collect_group_path() {
   group_path=$1
   if [ ! -d "$group_path" ]; then
     record_group_path_error "$group_path" "directory not found"
@@ -316,12 +327,7 @@ process_group_path() {
   while IFS= read -r pom; do
     found=1
     proj_dir=$(dirname "$pom")
-    build_group_total=$((build_group_total + 1))
-    if build_project "$proj_dir"; then
-      build_group_success=$((build_group_success + 1))
-    else
-      record_build_group_failure "$proj_dir"
-    fi
+    build_group_projects+=("$proj_dir")
   done < <(find "$group_path" -type d -name target -prune -o -type f -name "pom.xml" -print)
 
   if [ "$found" -ne 1 ]; then
@@ -330,8 +336,62 @@ process_group_path() {
   fi
 }
 
+run_build_group_sequential() {
+  for proj_dir in "${build_group_projects[@]}"; do
+    build_group_total=$((build_group_total + 1))
+    if build_project "$proj_dir"; then
+      build_group_success=$((build_group_success + 1))
+    else
+      record_build_group_failure "$proj_dir"
+    fi
+  done
+}
+
+wait_for_build_job() {
+  while :; do
+    for i in "${!build_group_pids[@]}"; do
+      pid=${build_group_pids[$i]}
+      [ -n "$pid" ] || continue
+      if ! kill -0 "$pid" 2>/dev/null; then
+        if wait "$pid"; then
+          build_group_success=$((build_group_success + 1))
+        else
+          record_build_group_failure "${build_group_pid_projects[$i]}"
+        fi
+        build_group_pids[$i]=
+        build_group_pid_projects[$i]=
+        build_group_active=$((build_group_active - 1))
+        return
+      fi
+    done
+    sleep 0.1
+  done
+}
+
+run_build_group_parallel() {
+  build_group_pids=()
+  build_group_pid_projects=()
+  build_group_active=0
+
+  for proj_dir in "${build_group_projects[@]}"; do
+    build_group_total=$((build_group_total + 1))
+    (build_project "$proj_dir") &
+    build_group_pids+=("$!")
+    build_group_pid_projects+=("$proj_dir")
+    build_group_active=$((build_group_active + 1))
+
+    if [ "$build_group_active" -ge "$jobs_limit" ]; then
+      wait_for_build_job
+    fi
+  done
+
+  while [ "$build_group_active" -gt 0 ]; do
+    wait_for_build_job
+  done
+}
+
 report_build_group_summary() {
-  printf '\nReport summary:\n'
+  printf '\nBuild-group summary:\n'
   printf '  Total projects: %s\n' "$build_group_total"
   printf '  Succeeded: %s\n' "$build_group_success"
   printf '  Failed: %s\n' "$build_group_failed"
@@ -359,13 +419,24 @@ cmd_build_group() {
   build_group_failed_projects=()
   build_group_group_errors=()
   build_group_group_error_reasons=()
+  build_group_projects=()
+
+  if [ "$jobs_limit" -gt 1 ]; then
+    skip_tests=1
+  fi
 
   if [ "$arg_count" -eq 0 ]; then
-    process_group_path "." || true
+    collect_group_path "." || true
   else
     for path in "${args[@]}"; do
-      process_group_path "$path" || true
+      collect_group_path "$path" || true
     done
+  fi
+
+  if [ "$jobs_limit" -gt 1 ]; then
+    run_build_group_parallel
+  else
+    run_build_group_sequential
   fi
 
   report_build_group_summary
@@ -392,6 +463,10 @@ main() {
   parse_args "$@"
   BASE_PWD=$(pwd)
   resolve_out_dir
+
+  if [ "$cmd" != "build-group" ] && [ "$jobs_limit" -ne 1 ]; then
+    die "-j/--jobs is only supported for build-group"
+  fi
 
   case "$cmd" in
     build)
