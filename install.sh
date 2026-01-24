@@ -65,15 +65,21 @@ else
   chmod 755 "$INSTALL_DIR/btx"
 fi
 
-bash_dir="$HOME/.bash_completion.d"
-mkdir -p "$bash_dir"
-cp "$tmp_dir/btx-completion.bash" "$bash_dir/btx"
-
-zsh_dir="$HOME/.zsh/completions"
-mkdir -p "$zsh_dir"
-cp "$tmp_dir/_btx" "$zsh_dir/_btx"
-
 shell_name=$(basename "${SHELL:-}")
+
+case "$shell_name" in
+  bash)
+    bash_dir="$HOME/.bash_completion.d"
+    mkdir -p "$bash_dir"
+    cp "$tmp_dir/btx-completion.bash" "$bash_dir/btx"
+    ;;
+  zsh)
+    zsh_dir="$HOME/.zsh/completions"
+    mkdir -p "$zsh_dir"
+    cp "$tmp_dir/_btx" "$zsh_dir/_btx"
+    ;;
+esac
+
 path_rc=""
 case "$shell_name" in
   zsh)
@@ -100,27 +106,32 @@ if ! grep -F "$INSTALL_DIR" "$path_rc" >/dev/null 2>&1; then
 fi
 export PATH="$INSTALL_DIR:$PATH"
 
-bash_rc="$HOME/.bashrc"
-if [ "$os" = "Darwin" ] && [ -f "$HOME/.bash_profile" ]; then
-  bash_rc="$HOME/.bash_profile"
-fi
-ensure_rc_file "$bash_rc"
-if ! grep -F ".bash_completion.d/btx" "$bash_rc" >/dev/null 2>&1; then
-  {
-    printf '\n# btx completion\n'
-    printf '[ -f "$HOME/.bash_completion.d/btx" ] && . "$HOME/.bash_completion.d/btx"\n'
-  } >> "$bash_rc"
-fi
-
-zsh_rc="$HOME/.zshrc"
-ensure_rc_file "$zsh_rc"
-if ! grep -F ".zsh/completions" "$zsh_rc" >/dev/null 2>&1; then
-  {
-    printf '\n# btx completion\n'
-    printf 'fpath=(~/.zsh/completions $fpath)\n'
-    printf 'autoload -Uz compinit && compinit\n'
-  } >> "$zsh_rc"
-fi
+case "$shell_name" in
+  bash)
+    bash_rc="$HOME/.bashrc"
+    if [ "$os" = "Darwin" ] && [ -f "$HOME/.bash_profile" ]; then
+      bash_rc="$HOME/.bash_profile"
+    fi
+    ensure_rc_file "$bash_rc"
+    if ! grep -F ".bash_completion.d/btx" "$bash_rc" >/dev/null 2>&1; then
+      {
+        printf '\n# btx completion\n'
+        printf '[ -f "$HOME/.bash_completion.d/btx" ] && . "$HOME/.bash_completion.d/btx"\n'
+      } >> "$bash_rc"
+    fi
+    ;;
+  zsh)
+    zsh_rc="$HOME/.zshrc"
+    ensure_rc_file "$zsh_rc"
+    if ! grep -F ".zsh/completions" "$zsh_rc" >/dev/null 2>&1; then
+      {
+        printf '\n# btx completion\n'
+        printf 'fpath=(~/.zsh/completions $fpath)\n'
+        printf 'autoload -Uz compinit && compinit\n'
+      } >> "$zsh_rc"
+    fi
+    ;;
+esac
 
 printf 'Detected OS: %s (%s)\n' "$os" "$arch"
 printf 'Installed btx to: %s\n' "$INSTALL_DIR/btx"
