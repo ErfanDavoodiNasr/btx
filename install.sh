@@ -3,11 +3,21 @@ set -euo pipefail
 
 printf 'btx installer starting...\n'
 
+progress() {
+  percent=$1
+  message=$2
+  printf '\r[%3s%%] %s' "$percent" "$message"
+  if [ "$percent" -ge 100 ]; then
+    printf '\n'
+  fi
+}
+
 die() {
   printf 'btx-install: %s\n' "$*" >&2
   exit 1
 }
 
+progress 5 "Checking system requirements"
 os=$(uname -s)
 arch=$(uname -m)
 case "$os" in
@@ -17,6 +27,10 @@ esac
 
 BTX_BASE_URL=https://raw.githubusercontent.com/ErfanDavoodiNasr/btx/master
 INSTALL_DIR=${BTX_INSTALL_DIR:-$HOME/.local/bin}
+action="install"
+if [ -f "$INSTALL_DIR/btx" ]; then
+  action="update"
+fi
 
 need_cmd() {
   command -v "$1" >/dev/null 2>&1
@@ -35,6 +49,7 @@ ensure_rc_file() {
   fi
 }
 
+progress 15 "Preparing download"
 if need_cmd curl; then
   fetch() {
     curl -fsSL "$1" -o "$2"
@@ -47,16 +62,19 @@ else
   die "curl or wget is required"
 fi
 
+progress 25 "Creating temporary workspace"
 tmp_dir=$(mktemp -d)
 cleanup() {
   rm -rf "$tmp_dir"
 }
 trap cleanup EXIT
 
+progress 40 "Downloading script"
 fetch "$BTX_BASE_URL/btx" "$tmp_dir/btx"
 fetch "$BTX_BASE_URL/_btx" "$tmp_dir/_btx"
 fetch "$BTX_BASE_URL/btx-completion.bash" "$tmp_dir/btx-completion.bash"
 
+progress 70 "Installing btx"
 mkdir -p "$INSTALL_DIR"
 if need_cmd install; then
   install -m 755 "$tmp_dir/btx" "$INSTALL_DIR/btx"
@@ -69,17 +87,23 @@ shell_name=$(basename "${SHELL:-}")
 
 case "$shell_name" in
   bash)
+    progress 80 "Installing bash completion"
     bash_dir="$HOME/.bash_completion.d"
     mkdir -p "$bash_dir"
     cp "$tmp_dir/btx-completion.bash" "$bash_dir/btx"
     ;;
   zsh)
+    progress 80 "Installing zsh completion"
     zsh_dir="$HOME/.zsh/completions"
     mkdir -p "$zsh_dir"
     cp "$tmp_dir/_btx" "$zsh_dir/_btx"
     ;;
+  *)
+    progress 80 "Skipping completion install (shell not detected)"
+    ;;
 esac
 
+progress 90 "Updating shell configuration"
 path_rc=""
 case "$shell_name" in
   zsh)
@@ -133,6 +157,11 @@ case "$shell_name" in
     ;;
 esac
 
+progress 100 "Finishing up"
 printf 'Detected OS: %s (%s)\n' "$os" "$arch"
-printf 'Installed btx to: %s\n' "$INSTALL_DIR/btx"
+if [ "$action" = "update" ]; then
+  printf 'Updated btx in: %s\n' "$INSTALL_DIR/btx"
+else
+  printf 'Installed btx to: %s\n' "$INSTALL_DIR/btx"
+fi
 printf 'Restart your shell to load PATH and completions.\n'
