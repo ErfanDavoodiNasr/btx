@@ -257,7 +257,11 @@ cmd_run() {
   require_pom
   run_maven_goal package
   jar_path=$(find_jar target)
-  "$JAVA_CMD" -jar "$jar_path" "${args[@]}"
+  if [ "$arg_count" -gt 0 ]; then
+    "$JAVA_CMD" -jar "$jar_path" "${args[@]}"
+  else
+    "$JAVA_CMD" -jar "$jar_path"
+  fi
 }
 
 cmd_test() {
