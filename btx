@@ -282,7 +282,9 @@ build_project() {
   proj_dir=$1
   (
     cd "$proj_dir" || exit 1
-    run_maven_goal package
+    if ! run_maven_goal package; then
+      exit 1
+    fi
     if [ -n "$archive_format" ] || [ -n "$out_dir_abs" ]; then
       jar_path=$(find_jar target)
       output_artifact "$jar_path"
@@ -290,30 +292,87 @@ build_project() {
   )
 }
 
+record_build_group_failure() {
+  failed_proj=$1
+  build_group_failed=$((build_group_failed + 1))
+  build_group_failed_projects+=("$failed_proj")
+}
+
+record_group_path_error() {
+  failed_path=$1
+  reason=$2
+  build_group_group_errors+=("$failed_path")
+  build_group_group_error_reasons+=("$reason")
+}
+
 process_group_path() {
   group_path=$1
-  [ -d "$group_path" ] || die "directory not found: $group_path"
+  if [ ! -d "$group_path" ]; then
+    record_group_path_error "$group_path" "directory not found"
+    return 1
+  fi
 
   found=0
   while IFS= read -r pom; do
     found=1
     proj_dir=$(dirname "$pom")
-    build_project "$proj_dir"
+    build_group_total=$((build_group_total + 1))
+    if build_project "$proj_dir"; then
+      build_group_success=$((build_group_success + 1))
+    else
+      record_build_group_failure "$proj_dir"
+    fi
   done < <(find "$group_path" -type d -name target -prune -o -type f -name "pom.xml" -print)
 
-  [ "$found" -eq 1 ] || die "no pom.xml files found under: $group_path"
+  if [ "$found" -ne 1 ]; then
+    record_group_path_error "$group_path" "no pom.xml files found"
+    return 1
+  fi
+}
+
+report_build_group_summary() {
+  printf '\nReport summary:\n'
+  printf '  Total projects: %s\n' "$build_group_total"
+  printf '  Succeeded: %s\n' "$build_group_success"
+  printf '  Failed: %s\n' "$build_group_failed"
+
+  if [ "${#build_group_failed_projects[@]}" -gt 0 ]; then
+    printf '  Failed projects:\n'
+    for failed_proj in "${build_group_failed_projects[@]}"; do
+      printf '    - %s\n' "$failed_proj"
+    done
+  fi
+
+  if [ "${#build_group_group_errors[@]}" -gt 0 ]; then
+    printf '  Group path issues:\n'
+    for i in "${!build_group_group_errors[@]}"; do
+      printf '    - %s (%s)\n' "${build_group_group_errors[$i]}" "${build_group_group_error_reasons[$i]}"
+    done
+  fi
 }
 
 cmd_build_group() {
   no_clobber=1
+  build_group_total=0
+  build_group_success=0
+  build_group_failed=0
+  build_group_failed_projects=()
+  build_group_group_errors=()
+  build_group_group_error_reasons=()
+
   if [ "$arg_count" -eq 0 ]; then
-    process_group_path "."
-    return
+    process_group_path "." || true
+  else
+    for path in "${args[@]}"; do
+      process_group_path "$path" || true
+    done
   fi
 
-  for path in "${args[@]}"; do
-    process_group_path "$path"
-  done
+  report_build_group_summary
+
+  if [ "$build_group_failed" -gt 0 ] || [ "${#build_group_group_errors[@]}" -gt 0 ]; then
+    return 1
+  fi
 }
 
 main() {
