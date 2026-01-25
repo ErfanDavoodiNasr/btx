@@ -31,7 +31,7 @@ USAGE
   exit "${1:-1}"
 }
 
-MAVEN_CMD=${BTX_MVN:-mvn}
+MAVEN_CMD_RAW=${BTX_MVN:-mvn}
 JAVA_CMD=${BTX_JAVA:-java}
 TAR_CMD=${BTX_TAR:-tar}
 ZIP_CMD=${BTX_ZIP:-zip}
@@ -50,8 +50,43 @@ require_cmd() {
   esac
 }
 
+is_relative_path() {
+  case "$1" in
+    */*) [ "${1#/}" = "$1" ] ;;
+    *) return 1 ;;
+  esac
+}
+
+resolve_maven_cmd() {
+  local cmd=$MAVEN_CMD_RAW
+  case "$cmd" in
+    */*)
+      if [ "${cmd#/}" != "$cmd" ]; then
+        printf '%s\n' "$cmd"
+        return
+      fi
+      if [ -x "$cmd" ]; then
+        printf '%s\n' "$(pwd)/$cmd"
+        return
+      fi
+      if [ -n "${BASE_PWD:-}" ] && [ -x "$BASE_PWD/$cmd" ]; then
+        printf '%s\n' "$BASE_PWD/$cmd"
+        return
+      fi
+      printf '%s\n' "$cmd"
+      ;;
+    *)
+      printf '%s\n' "$cmd"
+      ;;
+  esac
+}
+
 require_tools() {
-  require_cmd "$MAVEN_CMD"
+  if [ "$1" = "build-group" ] && is_relative_path "$MAVEN_CMD_RAW"; then
+    :
+  else
+    require_cmd "$(resolve_maven_cmd)"
+  fi
 
   if [ "$1" = "run" ]; then
     require_cmd "$JAVA_CMD"
@@ -152,11 +187,14 @@ resolve_out_dir() {
 }
 
 run_maven_goal() {
-  goal=$1
+  local goal=$1
+  local mvn_cmd
+  mvn_cmd=$(resolve_maven_cmd)
+  require_cmd "$mvn_cmd"
   if [ "$skip_tests" -eq 1 ]; then
-    "$MAVEN_CMD" clean "$goal" -DskipTests
+    "$mvn_cmd" clean "$goal" -DskipTests
   else
-    "$MAVEN_CMD" clean "$goal"
+    "$mvn_cmd" clean "$goal"
   fi
 }
 
