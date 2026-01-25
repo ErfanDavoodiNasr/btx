@@ -52,7 +52,7 @@ What this script does:
 - Updates your shell rc file to include the install dir on `PATH`.
 - Enables bash and zsh completion.
 
-Restart your shell after running it so PATH and completion changes take effect.
+When run interactively, the installer launches a new shell so PATH and completion changes take effect right away.
 
 ### Manual installation (from this repo)
 

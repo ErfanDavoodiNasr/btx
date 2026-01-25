@@ -105,6 +105,7 @@ esac
 
 progress 90 "Updating shell configuration"
 path_rc=""
+bash_restart_mode="interactive"
 case "$shell_name" in
   zsh)
     path_rc="$HOME/.zshrc"
@@ -112,6 +113,7 @@ case "$shell_name" in
   bash)
     if [ "$os" = "Darwin" ] && [ -f "$HOME/.bash_profile" ]; then
       path_rc="$HOME/.bash_profile"
+      bash_restart_mode="login"
     else
       path_rc="$HOME/.bashrc"
     fi
@@ -164,4 +166,33 @@ if [ "$action" = "update" ]; then
 else
   printf 'Installed btx to: %s\n' "$INSTALL_DIR/btx"
 fi
+
+should_restart_shell() {
+  [ -n "${CI:-}" ] && return 1
+  [ -t 1 ] || return 1
+  [ -r /dev/tty ] || return 1
+  return 0
+}
+
+if should_restart_shell; then
+  printf 'Launching a new shell to load PATH and completions.\n'
+  case "$shell_name" in
+    bash)
+      if [ "$bash_restart_mode" = "login" ]; then
+        exec </dev/tty >/dev/tty 2>&1 bash -l
+      else
+        exec </dev/tty >/dev/tty 2>&1 bash -i
+      fi
+      ;;
+    zsh)
+      exec </dev/tty >/dev/tty 2>&1 zsh -i
+      ;;
+    *)
+      if [ -n "${SHELL:-}" ]; then
+        exec </dev/tty >/dev/tty 2>&1 "$SHELL"
+      fi
+      ;;
+  esac
+fi
+
 printf 'Restart your shell to load PATH and completions.\n'
