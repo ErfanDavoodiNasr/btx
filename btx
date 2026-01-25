@@ -323,6 +323,7 @@ output_artifact() {
 }
 
 cmd_build() {
+  no_clobber=0
   require_pom
   run_maven_goal package
   if [ -n "$archive_format" ] || [ -n "$out_dir_abs" ]; then
@@ -348,6 +349,7 @@ cmd_test() {
 }
 
 cmd_install() {
+  no_clobber=0
   require_pom
   run_maven_goal install
   if [ -n "$archive_format" ] || [ -n "$out_dir_abs" ]; then
@@ -479,7 +481,7 @@ report_build_group_summary() {
 }
 
 cmd_build_group() {
-  no_clobber=1
+  no_clobber=0
   build_group_total=0
   build_group_success=0
   build_group_failed=0

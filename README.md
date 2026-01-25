@@ -111,8 +111,9 @@ Run `btx -h` or `btx --help` for the same summary when you forget the supported 
 ### Options
 
 - `-st`, `--skip-tests` – skip tests for `build`, `run`, `install`, and `build-group`.
-- `-o`, `--out <dir>` – move the built JAR (first non-test, non-sources artifact found in `target/`) into `<dir>`; fails
-  if only auxiliary artifacts exist; directories are created as needed.
+- `-o`, `--out <dir>` – move the built JAR (first non-test, non-sources artifact found in `target/`) into `<dir>`,
+  overwriting any existing file with the same name; fails if only auxiliary artifacts exist; directories are created as
+  needed.
 - `--tar` – produce a `.tar` archive; stored in `target/` unless `--out` is provided (the JAR stays in `target/`).
 - `--tar-gz` – produce a `.tar.gz` archive; stored in `target/` unless `--out` is provided (the JAR stays in `target/`).
 - `--zip` – produce a `.zip` archive; stored in `target/` unless `--out` is provided (the JAR stays in `target/`).
