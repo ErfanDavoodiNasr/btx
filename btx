@@ -20,7 +20,8 @@ Commands:
 Options:
   -st, --skip-tests  Disable test execution (build, run, install, build-group)
   -o, --out <dir>    Move the built JAR into <dir> when a JAR is produced
-  --tar              Archive the JAR as .tar.gz (into target/ unless -o is set)
+  --tar              Archive the JAR as .tar (into target/ unless -o is set)
+  --tar-gz           Archive the JAR as .tar.gz (into target/ unless -o is set)
   --zip              Archive the JAR as .zip (into target/ unless -o is set)
   --rar              Archive the JAR as .rar (into target/ unless -o is set)
   -j, --jobs <n>     Parallel build-group jobs (implies --skip-tests)
@@ -58,7 +59,7 @@ require_tools() {
 
   if [ -n "$archive_format" ]; then
     case "$archive_format" in
-      tar) require_cmd "$TAR_CMD" ;;
+      tar|tar-gz) require_cmd "$TAR_CMD" ;;
       zip) require_cmd "$ZIP_CMD" ;;
       rar) require_cmd "$RAR_CMD" ;;
       *) die "unknown archive format: $archive_format" ;;
@@ -89,6 +90,9 @@ parse_args() {
         ;;
       --tar)
         set_archive_format tar
+        ;;
+      --tar-gz)
+        set_archive_format tar-gz
         ;;
       --zip)
         set_archive_format zip
@@ -200,6 +204,14 @@ package_jar() {
   mkdir -p "$dest_dir"
   case "$archive_format" in
     tar)
+      archive="${archive_base}.tar"
+      dest_path="$dest_dir/$archive"
+      if [ "$no_clobber" -eq 1 ] && [ -n "$out_dir_abs" ] && [ "$dest_dir" = "$out_dir_abs" ] && [ -e "$dest_path" ]; then
+        die "artifact already exists in output directory: $dest_path"
+      fi
+      "$TAR_CMD" -cf "$dest_path" -C "$jar_dir" "$jar_name"
+      ;;
+    tar-gz)
       archive="${archive_base}.tar.gz"
       dest_path="$dest_dir/$archive"
       if [ "$no_clobber" -eq 1 ] && [ -n "$out_dir_abs" ] && [ "$dest_dir" = "$out_dir_abs" ] && [ -e "$dest_path" ]; then

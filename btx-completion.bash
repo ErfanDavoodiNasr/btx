@@ -19,7 +19,7 @@ _btx_completion() {
 
   case "$cmd" in
     build)
-      opts="-st --skip-tests -o --out --tar --zip --rar -h --help"
+      opts="-st --skip-tests -o --out --tar --tar-gz --zip --rar -h --help"
       COMPREPLY=( $(compgen -W "$opts" -- "$cur") )
       return 0
       ;;
@@ -34,12 +34,12 @@ _btx_completion() {
       return 0
       ;;
     install)
-      opts="-st --skip-tests -o --out --tar --zip --rar -h --help"
+      opts="-st --skip-tests -o --out --tar --tar-gz --zip --rar -h --help"
       COMPREPLY=( $(compgen -W "$opts" -- "$cur") )
       return 0
       ;;
     build-group)
-      opts="-st --skip-tests -j --jobs -o --out --tar --zip --rar -h --help"
+      opts="-st --skip-tests -j --jobs -o --out --tar --tar-gz --zip --rar -h --help"
       if [ "$prev" = "-o" ] || [ "$prev" = "--out" ]; then
         COMPREPLY=( $(compgen -d -- "$cur") )
         return 0

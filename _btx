@@ -16,7 +16,8 @@ case $state in
           '--help[Show help]' \
           '-o[Output directory]:directory:_files -/' \
           '--out[Output directory]:directory:_files -/' \
-          '--tar[Create .tar.gz archive]' \
+          '--tar[Create .tar archive]' \
+          '--tar-gz[Create .tar.gz archive]' \
           '--zip[Create .zip archive]' \
           '--rar[Create .rar archive]'
         ;;
@@ -41,7 +42,8 @@ case $state in
           '--help[Show help]' \
           '-o[Output directory]:directory:_files -/' \
           '--out[Output directory]:directory:_files -/' \
-          '--tar[Create .tar.gz archive]' \
+          '--tar[Create .tar archive]' \
+          '--tar-gz[Create .tar.gz archive]' \
           '--zip[Create .zip archive]' \
           '--rar[Create .rar archive]'
         ;;
@@ -55,7 +57,8 @@ case $state in
           '--help[Show help]' \
           '-o[Output directory]:directory:_files -/' \
           '--out[Output directory]:directory:_files -/' \
-          '--tar[Create .tar.gz archive]' \
+          '--tar[Create .tar archive]' \
+          '--tar-gz[Create .tar.gz archive]' \
           '--zip[Create .zip archive]' \
           '--rar[Create .rar archive]' \
           '*:projects directory:_files -/'

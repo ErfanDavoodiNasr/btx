@@ -16,7 +16,7 @@ directory-based collections of Java artifacts.
 
 - `mvn` (Apache Maven) or Maven Wrapper (`./mvnw`, set `BTX_MVN=./mvnw`)
 - `java` (required only when running the produced JAR via `btx run`)
-- `tar` (required only when creating `.tar.gz` archives)
+- `tar` (required only when creating `.tar` or `.tar.gz` archives)
 - `zip` (required only when creating `.zip` archives)
 - `rar` (required only when creating `.rar` archives)
 - Bash 3.2+ (macOS ships 3.2; Linux distributions usually ship newer)
@@ -113,7 +113,8 @@ Run `btx -h` or `btx --help` for the same summary when you forget the supported 
 - `-st`, `--skip-tests` – skip tests for `build`, `run`, `install`, and `build-group`.
 - `-o`, `--out <dir>` – move the built JAR (first non-test, non-sources artifact found in `target/`) into `<dir>`; fails
   if only auxiliary artifacts exist; directories are created as needed.
-- `--tar` – produce a `.tar.gz` archive; stored in `target/` unless `--out` is provided (the JAR stays in `target/`).
+- `--tar` – produce a `.tar` archive; stored in `target/` unless `--out` is provided (the JAR stays in `target/`).
+- `--tar-gz` – produce a `.tar.gz` archive; stored in `target/` unless `--out` is provided (the JAR stays in `target/`).
 - `--zip` – produce a `.zip` archive; stored in `target/` unless `--out` is provided (the JAR stays in `target/`).
 - `--rar` – produce a `.rar` archive; stored in `target/` unless `--out` is provided (the JAR stays in `target/`).
 - `-j`, `--jobs <n>` – run `build-group` in parallel with up to `<n>` jobs (implies `--skip-tests`).
@@ -127,10 +128,10 @@ Run `btx -h` or `btx --help` for the same summary when you forget the supported 
 - `build-group` reuses Maven `clean package` for every directory containing a `pom.xml` that `find` discovers; in
   multi-module roots this may skip the reactor order, so prefer `btx build` from the root for multi-module coordination.
 - `--jobs` runs `build-group` in parallel and automatically skips tests.
-- `--tar`, `--zip`, and `--rar` only work when the build outputs a JAR in `target/`; `pom` packaging or artifact-less
-  modules will simply fail to produce a file.
-- `--tar` creates `<artifact-name>.tar.gz`, `--zip` creates `<artifact-name>.zip`, and `--rar` creates
-  `<artifact-name>.rar` using the JAR basename (includes the version).
+- `--tar`, `--tar-gz`, `--zip`, and `--rar` only work when the build outputs a JAR in `target/`; `pom` packaging or
+  artifact-less modules will simply fail to produce a file.
+- `--tar` creates `<artifact-name>.tar`, `--tar-gz` creates `<artifact-name>.tar.gz`, `--zip` creates
+  `<artifact-name>.zip`, and `--rar` creates `<artifact-name>.rar` using the JAR basename (includes the version).
 - With `--out` and an archive option together, the archive is written into `<dir>`; without `--out`, it stays in
   `target/`.
 
@@ -180,22 +181,28 @@ Restart or reload your shell for completion scripts to take effect.
   btx build -o ./dist
   ```
 
-- Build and create `target/<artifact>.tar.gz`:
+- Build and create `target/<artifact>.tar`:
 
   ```sh
   btx build --tar
   ```
 
+- Build and create `target/<artifact>.tar.gz`:
+
+  ```sh
+  btx build --tar-gz
+  ```
+
 - Build and create `./release/<artifact>.tar.gz`:
 
   ```sh
-  btx build --out ./release --tar
+  btx build --out ./release --tar-gz
   ```
 
 - Archive release artifacts from several roots into `./release`:
 
   ```sh
-  btx build-group ./services ./libs --out ./release --tar
+  btx build-group ./services ./libs --out ./release --tar-gz
   ```
 
 - Run a billing microservice without running tests to iterate faster:
@@ -214,7 +221,7 @@ Restart or reload your shell for completion scripts to take effect.
 - Handle directory names that start with `-` by stopping option parsing:
 
   ```sh
-  btx build-group -- ./-legacy ./-experimental --out ./release --tar
+  btx build-group -- ./-legacy ./-experimental --out ./release --tar-gz
   ```
 
 - Build a multi-module reactor root once instead of scanning every module:
