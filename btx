@@ -161,7 +161,11 @@ run_maven_goal() {
 }
 
 find_jar() {
-  target_dir=$1
+  local target_dir=$1
+  local prefer_runnable=${2:-0}
+  local -a candidates runnable preferred
+  local best best_base base
+  local best_len len
   [ -d "$target_dir" ] || die "missing target directory: $target_dir"
 
   set -- "$target_dir"/*.jar
@@ -169,24 +173,75 @@ find_jar() {
     die "no JAR found in $target_dir"
   fi
 
-  main_jar=
+  candidates=()
   for jar in "$@"; do
     [ -f "$jar" ] || continue
     case "$jar" in
-      *-sources.jar|*-javadoc.jar|*-tests.jar|*-test.jar|*-original.jar) ;;
-      *)
-        if [ -z "$main_jar" ]; then
-          main_jar=$jar
-        fi
-        ;;
+      *-sources.jar|*-javadoc.jar|*-tests.jar|*-test.jar|*-original.jar|*-plain.jar) ;;
+      *) candidates+=("$jar") ;;
     esac
   done
 
-  if [ -z "$main_jar" ]; then
+  if [ "${#candidates[@]}" -eq 0 ]; then
     die "no primary JAR found in $target_dir (only auxiliary artifacts present)"
   fi
 
-  printf '%s\n' "$main_jar"
+  if [ "$prefer_runnable" -eq 1 ]; then
+    runnable=()
+    if command -v unzip >/dev/null 2>&1; then
+      for jar in "${candidates[@]}"; do
+        if unzip -p "$jar" META-INF/MANIFEST.MF 2>/dev/null | grep -Eq '^(Main-Class|Start-Class):'; then
+          runnable+=("$jar")
+        fi
+      done
+    fi
+
+    if [ "${#runnable[@]}" -eq 1 ]; then
+      printf '%s\n' "${runnable[0]}"
+      return
+    fi
+
+    if [ "${#runnable[@]}" -gt 1 ]; then
+      candidates=("${runnable[@]}")
+    else
+      preferred=()
+      for jar in "${candidates[@]}"; do
+        case "$jar" in
+          *-all.jar|*-fat.jar|*-uber.jar|*-shaded.jar|*-boot.jar|*-exec.jar|*-with-dependencies.jar)
+            preferred+=("$jar")
+            ;;
+        esac
+      done
+      if [ "${#preferred[@]}" -eq 1 ]; then
+        printf '%s\n' "${preferred[0]}"
+        return
+      fi
+      if [ "${#preferred[@]}" -gt 1 ]; then
+        candidates=("${preferred[@]}")
+      fi
+    fi
+  fi
+
+  best=${candidates[0]}
+  best_base=$(basename "$best")
+  best_len=${#best_base}
+  for jar in "${candidates[@]}"; do
+    base=$(basename "$jar")
+    len=${#base}
+    if [ "$len" -lt "$best_len" ]; then
+      best=$jar
+      best_base=$base
+      best_len=$len
+      continue
+    fi
+    if [ "$len" -eq "$best_len" ] && [ "$base" \< "$best_base" ]; then
+      best=$jar
+      best_base=$base
+      best_len=$len
+    fi
+  done
+
+  printf '%s\n' "$best"
 }
 
 package_jar() {
@@ -271,7 +326,7 @@ cmd_build() {
   require_pom
   run_maven_goal package
   if [ -n "$archive_format" ] || [ -n "$out_dir_abs" ]; then
-    jar_path=$(find_jar target)
+    jar_path=$(find_jar target 0)
     output_artifact "$jar_path"
   fi
 }
@@ -279,7 +334,7 @@ cmd_build() {
 cmd_run() {
   require_pom
   run_maven_goal package
-  jar_path=$(find_jar target)
+  jar_path=$(find_jar target 1)
   if [ "$arg_count" -gt 0 ]; then
     "$JAVA_CMD" -jar "$jar_path" "${args[@]}"
   else
@@ -296,7 +351,7 @@ cmd_install() {
   require_pom
   run_maven_goal install
   if [ -n "$archive_format" ] || [ -n "$out_dir_abs" ]; then
-    jar_path=$(find_jar target)
+    jar_path=$(find_jar target 0)
     output_artifact "$jar_path"
   fi
 }
@@ -309,7 +364,7 @@ build_project() {
       exit 1
     fi
     if [ -n "$archive_format" ] || [ -n "$out_dir_abs" ]; then
-      jar_path=$(find_jar target)
+      jar_path=$(find_jar target 0)
       output_artifact "$jar_path"
     fi
   )
