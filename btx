@@ -392,7 +392,7 @@ cmd_run() {
 
 cmd_test() {
   require_pom
-  "$MAVEN_CMD" clean test
+  run_maven_goal test
 }
 
 cmd_install() {
