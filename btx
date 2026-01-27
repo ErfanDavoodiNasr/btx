@@ -453,6 +453,9 @@ collect_group_path() {
 }
 
 run_build_group_sequential() {
+  if [ "${#build_group_projects[@]}" -eq 0 ]; then
+    return 0
+  fi
   for proj_dir in "${build_group_projects[@]}"; do
     build_group_total=$((build_group_total + 1))
     if build_project "$proj_dir"; then
@@ -485,6 +488,9 @@ wait_for_build_job() {
 }
 
 run_build_group_parallel() {
+  if [ "${#build_group_projects[@]}" -eq 0 ]; then
+    return 0
+  fi
   build_group_pids=()
   build_group_pid_projects=()
   build_group_active=0
