@@ -19,11 +19,12 @@ Commands:
 
 Options:
   -st, --skip-tests  Disable test execution (build, run, install, build-group)
+  -t, --target-dir <dir> Look for built JARs in <dir> (default: target/)
   -o, --out <dir>    Move the built JAR into <dir> when a JAR is produced
-  --tar              Archive the JAR as .tar (into target/ unless -o is set)
-  --tar-gz           Archive the JAR as .tar.gz (into target/ unless -o is set)
-  --zip              Archive the JAR as .zip (into target/ unless -o is set)
-  --rar              Archive the JAR as .rar (into target/ unless -o is set)
+  --tar              Archive the JAR as .tar (into the JAR directory unless -o is set)
+  --tar-gz           Archive the JAR as .tar.gz (into the JAR directory unless -o is set)
+  --zip              Archive the JAR as .zip (into the JAR directory unless -o is set)
+  --rar              Archive the JAR as .rar (into the JAR directory unless -o is set)
   -j, --jobs <n>     Parallel build-group jobs (implies --skip-tests)
   -h, --help   Show this help and exit
   --           End of options; pass remaining args to the command
@@ -108,6 +109,8 @@ require_pom() {
 
 parse_args() {
   skip_tests=0
+  jar_dir=target
+  jar_dir_set=0
   out_dir=
   archive_format=
   jobs_limit=1
@@ -117,6 +120,12 @@ parse_args() {
     case "$1" in
       -st|--skip-tests)
         skip_tests=1
+        ;;
+      -t|--target-dir)
+        shift
+        [ $# -gt 0 ] || die "missing argument for -t/--target-dir"
+        jar_dir=$1
+        jar_dir_set=1
         ;;
       -o|--out)
         shift
@@ -199,16 +208,16 @@ run_maven_goal() {
 }
 
 find_jar() {
-  local target_dir=$1
+  local jar_dir=$1
   local prefer_runnable=${2:-0}
   local -a candidates runnable preferred
   local best best_base base
   local best_len len
-  [ -d "$target_dir" ] || die "missing target directory: $target_dir"
+  [ -d "$jar_dir" ] || die "missing JAR directory: $jar_dir"
 
-  set -- "$target_dir"/*.jar
+  set -- "$jar_dir"/*.jar
   if [ ! -e "$1" ]; then
-    die "no JAR found in $target_dir"
+    die "no JAR found in $jar_dir"
   fi
 
   candidates=()
@@ -221,7 +230,7 @@ find_jar() {
   done
 
   if [ "${#candidates[@]}" -eq 0 ]; then
-    die "no primary JAR found in $target_dir (only auxiliary artifacts present)"
+    die "no primary JAR found in $jar_dir (only auxiliary artifacts present)"
   fi
 
   if [ "$prefer_runnable" -eq 1 ]; then
@@ -365,7 +374,7 @@ cmd_build() {
   require_pom
   run_maven_goal package
   if [ -n "$archive_format" ] || [ -n "$out_dir_abs" ]; then
-    jar_path=$(find_jar target 0)
+    jar_path=$(find_jar "$jar_dir" 0)
     output_artifact "$jar_path"
   fi
 }
@@ -373,7 +382,7 @@ cmd_build() {
 cmd_run() {
   require_pom
   run_maven_goal package
-  jar_path=$(find_jar target 1)
+  jar_path=$(find_jar "$jar_dir" 1)
   if [ "$arg_count" -gt 0 ]; then
     "$JAVA_CMD" -jar "$jar_path" "${args[@]}"
   else
@@ -391,7 +400,7 @@ cmd_install() {
   require_pom
   run_maven_goal install
   if [ -n "$archive_format" ] || [ -n "$out_dir_abs" ]; then
-    jar_path=$(find_jar target 0)
+    jar_path=$(find_jar "$jar_dir" 0)
     output_artifact "$jar_path"
   fi
 }
@@ -404,7 +413,7 @@ build_project() {
       exit 1
     fi
     if [ -n "$archive_format" ] || [ -n "$out_dir_abs" ]; then
-      jar_path=$(find_jar target 0)
+      jar_path=$(find_jar "$jar_dir" 0)
       output_artifact "$jar_path"
     fi
   )
@@ -589,6 +598,7 @@ main() {
       ;;
     test)
       [ "$skip_tests" -eq 0 ] || die "-st/--skip-tests is not valid for test"
+      [ "$jar_dir_set" -eq 0 ] || die "-t/--target-dir is not valid for test"
       [ -z "$out_dir" ] || die "-o/--out is only supported for build, install, and build-group"
       [ -z "$archive_format" ] || die "archive options are only supported for build, install, and build-group"
       [ "$arg_count" -eq 0 ] || die "unexpected arguments for test"

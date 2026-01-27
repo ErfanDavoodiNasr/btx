@@ -111,13 +111,19 @@ Run `btx -h` or `btx --help` for the same summary when you forget the supported 
 ### Options
 
 - `-st`, `--skip-tests` – skip tests for `build`, `run`, `install`, and `build-group`.
-- `-o`, `--out <dir>` – move the built JAR (first non-test, non-sources artifact found in `target/`) into `<dir>`,
+- `-t`, `--target-dir <dir>` – look for built JARs in `<dir>` (default: `target/`).
+- `-o`, `--out <dir>` – move the built JAR (first non-test, non-sources artifact found in `target/` or the directory
+  set with `--target-dir`) into `<dir>`,
   overwriting any existing file with the same name; fails if only auxiliary artifacts exist; directories are created as
   needed.
-- `--tar` – produce a `.tar` archive; stored in `target/` unless `--out` is provided (the JAR stays in `target/`).
-- `--tar-gz` – produce a `.tar.gz` archive; stored in `target/` unless `--out` is provided (the JAR stays in `target/`).
-- `--zip` – produce a `.zip` archive; stored in `target/` unless `--out` is provided (the JAR stays in `target/`).
-- `--rar` – produce a `.rar` archive; stored in `target/` unless `--out` is provided (the JAR stays in `target/`).
+- `--tar` – produce a `.tar` archive; stored in the JAR directory (default `target/`) unless `--out` is provided (the
+  JAR stays where it was built).
+- `--tar-gz` – produce a `.tar.gz` archive; stored in the JAR directory (default `target/`) unless `--out` is provided
+  (the JAR stays where it was built).
+- `--zip` – produce a `.zip` archive; stored in the JAR directory (default `target/`) unless `--out` is provided (the
+  JAR stays where it was built).
+- `--rar` – produce a `.rar` archive; stored in the JAR directory (default `target/`) unless `--out` is provided (the
+  JAR stays where it was built).
 - `-j`, `--jobs <n>` – run `build-group` in parallel with up to `<n>` jobs (implies `--skip-tests`).
 - `-h`, `--help` – show help text and exit.
 - `--` – marks the end of option parsing; any following arguments are passed directly to the command's argument list.
@@ -129,12 +135,12 @@ Run `btx -h` or `btx --help` for the same summary when you forget the supported 
 - `build-group` reuses Maven `clean package` for every directory containing a `pom.xml` that `find` discovers; in
   multi-module roots this may skip the reactor order, so prefer `btx build` from the root for multi-module coordination.
 - `--jobs` runs `build-group` in parallel and automatically skips tests.
-- `--tar`, `--tar-gz`, `--zip`, and `--rar` only work when the build outputs a JAR in `target/`; `pom` packaging or
-  artifact-less modules will simply fail to produce a file.
+- `--tar`, `--tar-gz`, `--zip`, and `--rar` only work when the build outputs a JAR in `target/` (or the directory set
+  with `--target-dir`); `pom` packaging or artifact-less modules will simply fail to produce a file.
 - `--tar` creates `<artifact-name>.tar`, `--tar-gz` creates `<artifact-name>.tar.gz`, `--zip` creates
   `<artifact-name>.zip`, and `--rar` creates `<artifact-name>.rar` using the JAR basename (includes the version).
-- With `--out` and an archive option together, the archive is written into `<dir>`; without `--out`, it stays in
-  `target/`.
+- With `--out` and an archive option together, the archive is written into `<dir>`; without `--out`, it stays in the
+  JAR directory (default `target/`).
 
 ## Auto-completion (optional but helpful)
 
@@ -198,6 +204,12 @@ Restart or reload your shell for completion scripts to take effect.
 
   ```sh
   btx build --out ./release --tar-gz
+  ```
+
+- Use a custom JAR output directory (e.g., `output/`) instead of `target/`:
+
+  ```sh
+  btx build --target-dir ./output --zip
   ```
 
 - Archive release artifacts from several roots into `./release`:
