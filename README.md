@@ -1,18 +1,17 @@
 # btx (Build Tool Extended)
 
-Lightweight wrapper around Maven CLIs to simplify building, running, testing, and installing single-project or
-directory-based collections of Java artifacts.
+A lightweight wrapper around Maven CLIs to simplify building, running, testing, and installing single-project or
+multi-directory collections of Java artifacts.
 
 ## Why use `btx`?
 
 - Thin wrapper that enforces consistent `mvn clean …` workflows, optional test skipping, and artifact
   collection/archiving.
 - Works across single-project directories and sets of directories (`build-group`), including parallel builds, without
-  having to write shell loops.
-- Provides more convenient predefined options than firing Maven directly while still respecting Maven conventions and
-  artifacts.
+  shell loops.
+- Provides convenient predefined options while still respecting Maven conventions and artifacts.
 
-## Prerequisites
+## Requirements
 
 - `mvn` (Apache Maven) or Maven Wrapper (`./mvnw`, set `BTX_MVN=./mvnw`)
 - `java` (required only when running the produced JAR via `btx run`)
@@ -29,11 +28,19 @@ Note: `rar` is not installed by default on many systems; install it via your pac
 
 Override tool paths when needed (useful for `./mvnw` or custom Java installs):
 
-- `BTX_MVN` – Maven command or absolute path (example: `./mvnw`)
-- `BTX_JAVA` – Java command or absolute path
-- `BTX_TAR` – Tar command or absolute path
-- `BTX_ZIP` – Zip command or absolute path
-- `BTX_RAR` – Rar command or absolute path
+| Variable  | Purpose                         |
+|-----------|---------------------------------|
+| `BTX_MVN` | Maven command or absolute path   |
+| `BTX_JAVA`| Java command or absolute path    |
+| `BTX_TAR` | Tar command or absolute path     |
+| `BTX_ZIP` | Zip command or absolute path     |
+| `BTX_RAR` | Rar command or absolute path     |
+
+Example:
+
+```sh
+BTX_MVN=./mvnw btx build
+```
 
 ## Installation
 
@@ -62,7 +69,7 @@ When run interactively, the installer launches a new shell so PATH and completio
    chmod +x btx
    ```
 
-2. Move it onto a directory that sits on your `PATH`, e.g., `/usr/local/bin`:
+2. Move it onto a directory that sits on your `PATH`, for example:
 
    ```sh
    sudo install -m 755 btx /usr/local/bin/btx
@@ -98,7 +105,7 @@ btx <command> [options] [args]
 
 Run `btx -h` or `btx --help` for the same summary when you forget the supported commands.
 
-### Supported commands
+### Commands
 
 | Command                 | Description                                                                                                                             |
 |-------------------------|-----------------------------------------------------------------------------------------------------------------------------------------|
@@ -110,25 +117,20 @@ Run `btx -h` or `btx --help` for the same summary when you forget the supported 
 
 ### Options
 
-- `-st`, `--skip-tests` – skip tests for `build`, `run`, `install`, and `build-group`.
-- `-t`, `--target-dir <dir>` – look for built JARs in `<dir>` (default: `target/`).
-- `-o`, `--out <dir>` – move the built JAR (first non-test, non-sources artifact found in `target/` or the directory
-  set with `--target-dir`) into `<dir>`,
-  overwriting any existing file with the same name; fails if only auxiliary artifacts exist; directories are created as
-  needed.
-- `--tar` – produce a `.tar` archive; stored in the JAR directory (default `target/`) unless `--out` is provided (the
-  JAR stays where it was built).
-- `--tar-gz` – produce a `.tar.gz` archive; stored in the JAR directory (default `target/`) unless `--out` is provided
-  (the JAR stays where it was built).
-- `--zip` – produce a `.zip` archive; stored in the JAR directory (default `target/`) unless `--out` is provided (the
-  JAR stays where it was built).
-- `--rar` – produce a `.rar` archive; stored in the JAR directory (default `target/`) unless `--out` is provided (the
-  JAR stays where it was built).
-- `-j`, `--jobs <n>` – run `build-group` in parallel with up to `<n>` jobs (implies `--skip-tests`).
-- `-h`, `--help` – show help text and exit.
-- `--` – marks the end of option parsing; any following arguments are passed directly to the command's argument list.
+| Option | Description |
+|--------|-------------|
+| `-st`, `--skip-tests` | Skip tests for `build`, `run`, `install`, and `build-group`. |
+| `-t`, `--target-dir <dir>` | Look for built JARs in `<dir>` (default: `target/`). |
+| `-o`, `--out <dir>` | Move the built JAR (first non-test, non-sources artifact found in `target/` or the directory set with `--target-dir`) into `<dir>`, overwriting any existing file with the same name; fails if only auxiliary artifacts exist; directories are created as needed. |
+| `--tar` | Produce a `.tar` archive; stored in the JAR directory (default `target/`) unless `--out` is provided (the JAR stays where it was built). |
+| `--tar-gz` | Produce a `.tar.gz` archive; stored in the JAR directory (default `target/`) unless `--out` is provided (the JAR stays where it was built). |
+| `--zip` | Produce a `.zip` archive; stored in the JAR directory (default `target/`) unless `--out` is provided (the JAR stays where it was built). |
+| `--rar` | Produce a `.rar` archive; stored in the JAR directory (default `target/`) unless `--out` is provided (the JAR stays where it was built). |
+| `-j`, `--jobs <n>` | Run `build-group` in parallel with up to `<n>` jobs (implies `--skip-tests`). |
+| `-h`, `--help` | Show help text and exit. |
+| `--` | Marks the end of option parsing; any following arguments are passed directly to the command's argument list. |
 
-### Command semantics
+### Behavior notes
 
 - Commands that target a single project require a `pom.xml` in the current directory.
 - `run` passes any trailing arguments to the `java -jar` invocation (use `--` when your args start with `-`).
