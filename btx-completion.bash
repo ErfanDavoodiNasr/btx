@@ -19,27 +19,27 @@ _btx_completion() {
 
   case "$cmd" in
     build)
-      opts="-st --skip-tests -t --target-dir -o --out --tar --tar-gz --zip --rar -h --help"
+      opts="-st --skip-tests -nc --no-clean --clean -t --target-dir -o --out --tar --tar-gz --zip --rar -h --help"
       COMPREPLY=( $(compgen -W "$opts" -- "$cur") )
       return 0
       ;;
     run)
-      opts="-st --skip-tests -t --target-dir -h --help"
+      opts="-st --skip-tests -nc --no-clean --clean -t --target-dir -h --help"
       COMPREPLY=( $(compgen -W "$opts" -- "$cur") )
       return 0
       ;;
     test)
-      opts="-h --help"
+      opts="-nc --no-clean --clean -h --help"
       COMPREPLY=( $(compgen -W "$opts" -- "$cur") )
       return 0
       ;;
     install)
-      opts="-st --skip-tests -t --target-dir -o --out --tar --tar-gz --zip --rar -h --help"
+      opts="-st --skip-tests -nc --no-clean --clean -t --target-dir -o --out --tar --tar-gz --zip --rar -h --help"
       COMPREPLY=( $(compgen -W "$opts" -- "$cur") )
       return 0
       ;;
     build-group)
-      opts="-st --skip-tests -j --jobs -t --target-dir -o --out --tar --tar-gz --zip --rar -h --help"
+      opts="-st --skip-tests -nc --no-clean --clean -j --jobs -t --target-dir -o --out --tar --tar-gz --zip --rar -h --help"
       if [ "$prev" = "-o" ] || [ "$prev" = "--out" ] || [ "$prev" = "-t" ] || [ "$prev" = "--target-dir" ]; then
         COMPREPLY=( $(compgen -d -- "$cur") )
         return 0

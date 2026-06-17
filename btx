@@ -21,6 +21,8 @@ Options:
   -st, --skip-tests  Disable test execution (build, run, install, build-group)
   -t, --target-dir <dir> Look for built JARs in <dir> (default: target/)
   -o, --out <dir>    Move the built JAR into <dir> when a JAR is produced
+  --clean            Force mvn clean (default for build, test, install, build-group)
+  -nc, --no-clean    Skip mvn clean for incremental Maven (default for run)
   --tar              Archive the JAR as .tar (into the JAR directory unless -o is set)
   --tar-gz           Archive the JAR as .tar.gz (into the JAR directory unless -o is set)
   --zip              Archive the JAR as .zip (into the JAR directory unless -o is set)
@@ -187,12 +189,21 @@ parse_args() {
   out_dir=
   archive_format=
   jobs_limit=1
+  force_clean=0
+  no_clean=0
+  maven_clean=1
   args=()
 
   while [ $# -gt 0 ]; do
     case "$1" in
       -st|--skip-tests)
         skip_tests=1
+        ;;
+      --clean)
+        force_clean=1
+        ;;
+      -nc|--no-clean)
+        no_clean=1
         ;;
       -t|--target-dir)
         shift
@@ -250,6 +261,31 @@ parse_args() {
   arg_count=${#args[@]}
 }
 
+resolve_maven_clean_flag() {
+  if [ "$force_clean" -eq 1 ] && [ "$no_clean" -eq 1 ]; then
+    die "cannot use --clean and --no-clean together"
+  fi
+  if [ "$force_clean" -eq 1 ]; then
+    maven_clean=1
+    return
+  fi
+  if [ "$no_clean" -eq 1 ]; then
+    maven_clean=0
+    return
+  fi
+  case "$1" in
+    run) maven_clean=0 ;;
+    *) maven_clean=1 ;;
+  esac
+}
+
+can_skip_run_build() {
+  [ "$skip_tests" -eq 1 ] || return 1
+  [ "$maven_clean" -eq 0 ] || return 1
+  needs_package_build && return 1
+  return 0
+}
+
 set_archive_format() {
   format=$1
   if [ -n "$archive_format" ] && [ "$archive_format" != "$format" ]; then
@@ -270,26 +306,85 @@ resolve_out_dir() {
 
 run_maven_goal() {
   local goal=$1
+  local use_clean=${2:-1}
   local mvn_cmd
   mvn_cmd=$(resolve_maven_cmd)
   require_cmd "$mvn_cmd"
-  if [ "$skip_tests" -eq 1 ]; then
-    "$mvn_cmd" clean "$goal" -DskipTests
+  if [ "$use_clean" -eq 1 ]; then
+    if [ "$skip_tests" -eq 1 ]; then
+      "$mvn_cmd" clean "$goal" -DskipTests
+    else
+      "$mvn_cmd" clean "$goal"
+    fi
+  elif [ "$skip_tests" -eq 1 ]; then
+    "$mvn_cmd" "$goal" -DskipTests
   else
-    "$mvn_cmd" clean "$goal"
+    "$mvn_cmd" "$goal"
   fi
+}
+
+uses_spring_boot() {
+  grep -Eq 'spring-boot-maven-plugin|spring-boot-starter-parent' pom.xml 2>/dev/null
+}
+
+needs_package_build() {
+  local jar_path
+
+  jar_path=$(find_jar "$jar_dir" 1 1) || return 0
+
+  if [ "pom.xml" -nt "$jar_path" ]; then
+    return 0
+  fi
+
+  if [ -d src ] && find src -type f -newer "$jar_path" -print -quit 2>/dev/null | grep -q .; then
+    return 0
+  fi
+
+  return 1
+}
+
+run_spring_boot() {
+  local mvn_cmd
+  local -a mvn_args
+  local joined_args
+
+  mvn_cmd=$(resolve_maven_cmd)
+  require_cmd "$mvn_cmd"
+  mvn_args=()
+  if [ "$maven_clean" -eq 1 ]; then
+    mvn_args+=(clean)
+  fi
+  mvn_args+=(spring-boot:run)
+  if [ "$skip_tests" -eq 1 ]; then
+    mvn_args+=(-DskipTests)
+  fi
+  if [ "$arg_count" -gt 0 ]; then
+    joined_args=$(printf '%s ' "${args[@]}")
+    joined_args=${joined_args% }
+    mvn_args+=("-Dspring-boot.run.arguments=$joined_args")
+  fi
+  "$mvn_cmd" "${mvn_args[@]}"
 }
 
 find_jar() {
   local jar_dir=$1
   local prefer_runnable=${2:-0}
+  local allow_missing=${3:-0}
   local -a candidates runnable preferred
   local best best_base base
   local best_len len
-  [ -d "$jar_dir" ] || die "missing JAR directory: $jar_dir"
+  [ -d "$jar_dir" ] || {
+    if [ "$allow_missing" -eq 1 ]; then
+      return 1
+    fi
+    die "missing JAR directory: $jar_dir"
+  }
 
   set -- "$jar_dir"/*.jar
   if [ ! -e "$1" ]; then
+    if [ "$allow_missing" -eq 1 ]; then
+      return 1
+    fi
     die "no JAR found in $jar_dir"
   fi
 
@@ -445,7 +540,7 @@ output_artifact() {
 cmd_build() {
   no_clobber=0
   require_pom
-  run_maven_goal package
+  run_maven_goal package "$maven_clean"
   if [ -n "$archive_format" ] || [ -n "$out_dir_abs" ]; then
     jar_path=$(find_jar "$jar_dir" 0)
     output_artifact "$jar_path"
@@ -454,8 +549,17 @@ cmd_build() {
 
 cmd_run() {
   require_pom
-  run_maven_goal package
-  jar_path=$(find_jar "$jar_dir" 1)
+  if uses_spring_boot; then
+    run_spring_boot
+    return
+  fi
+
+  if can_skip_run_build; then
+    jar_path=$(find_jar "$jar_dir" 1)
+  else
+    run_maven_goal package "$maven_clean"
+    jar_path=$(find_jar "$jar_dir" 1)
+  fi
   if [ "$arg_count" -gt 0 ]; then
     "$JAVA_CMD" -jar "$jar_path" "${args[@]}"
   else
@@ -465,13 +569,13 @@ cmd_run() {
 
 cmd_test() {
   require_pom
-  run_maven_goal test
+  run_maven_goal test "$maven_clean"
 }
 
 cmd_install() {
   no_clobber=0
   require_pom
-  run_maven_goal install
+  run_maven_goal install "$maven_clean"
   if [ -n "$archive_format" ] || [ -n "$out_dir_abs" ]; then
     jar_path=$(find_jar "$jar_dir" 0)
     output_artifact "$jar_path"
@@ -482,7 +586,7 @@ build_project() {
   proj_dir=$1
   (
     cd "$proj_dir" || exit 1
-    if ! run_maven_goal package; then
+    if ! run_maven_goal package "$maven_clean"; then
       exit 1
     fi
     if [ -n "$archive_format" ] || [ -n "$out_dir_abs" ]; then
@@ -658,6 +762,7 @@ main() {
   parse_args "$@"
   BASE_PWD=$(pwd)
   resolve_out_dir
+  resolve_maven_clean_flag "$cmd"
 
   if [ "$cmd" != "build-group" ] && [ "$jobs_limit" -ne 1 ]; then
     die "-j/--jobs is only supported for build-group"
