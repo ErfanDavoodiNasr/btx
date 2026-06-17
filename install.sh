@@ -36,6 +36,120 @@ need_cmd() {
   command -v "$1" >/dev/null 2>&1
 }
 
+can_prompt_user() {
+  [ -n "${CI:-}" ] && return 1
+  [ -t 0 ] || return 1
+  [ -r /dev/tty ] || return 1
+  return 0
+}
+
+rar_install_hint() {
+  case "$os" in
+    Darwin)
+      if need_cmd brew; then
+        printf 'brew install rar\n'
+      else
+        printf 'https://www.rarlab.com/download.htm (or install Homebrew, then: brew install rar)\n'
+      fi
+      ;;
+    Linux)
+      if need_cmd apt-get; then
+        printf 'sudo apt install rar\n'
+      elif need_cmd dnf; then
+        printf 'sudo dnf install rar\n'
+      elif need_cmd yum; then
+        printf 'sudo yum install rar\n'
+      elif need_cmd pacman; then
+        printf 'sudo pacman -S rar\n'
+      elif need_cmd zypper; then
+        printf 'sudo zypper install rar\n'
+      elif need_cmd apk; then
+        printf 'https://www.rarlab.com/download.htm (rar is rarely packaged on Alpine)\n'
+      else
+        printf 'https://www.rarlab.com/download.htm\n'
+      fi
+      ;;
+    *)
+      printf 'https://www.rarlab.com/download.htm\n'
+      ;;
+  esac
+}
+
+try_install_rar() {
+  local hint
+
+  if need_cmd rar; then
+    return 0
+  fi
+
+  hint=$(rar_install_hint)
+  printf '\nOptional: btx --rar needs the rar command (not installed by default).\n'
+  printf 'Install later with: %s\n' "$hint"
+
+  if ! can_prompt_user; then
+    return 0
+  fi
+
+  printf 'Install rar now? [y/N] '
+  if ! read -r answer </dev/tty; then
+    printf 'Skipped rar install.\n'
+    return 0
+  fi
+
+  case "$answer" in
+    y|Y|yes|Yes|YES)
+      ;;
+    *)
+      printf 'Skipped rar install.\n'
+      return 0
+      ;;
+  esac
+
+  case "$os" in
+    Darwin)
+      if need_cmd brew; then
+        printf 'Running: brew install rar\n'
+        brew install rar
+      else
+        printf 'btx-install: Homebrew not found; install rar manually:\n  %s\n' "$hint"
+        return 1
+      fi
+      ;;
+    Linux)
+      if need_cmd apt-get; then
+        printf 'Running: sudo apt-get install -y rar\n'
+        sudo apt-get install -y rar
+      elif need_cmd dnf; then
+        printf 'Running: sudo dnf install -y rar\n'
+        sudo dnf install -y rar
+      elif need_cmd yum; then
+        printf 'Running: sudo yum install -y rar\n'
+        sudo yum install -y rar
+      elif need_cmd pacman; then
+        printf 'Running: sudo pacman -S --noconfirm rar\n'
+        sudo pacman -S --noconfirm rar
+      elif need_cmd zypper; then
+        printf 'Running: sudo zypper install -y rar\n'
+        sudo zypper install -y rar
+      else
+        printf 'btx-install: no supported package manager found; install rar manually:\n  %s\n' "$hint"
+        return 1
+      fi
+      ;;
+    *)
+      printf 'btx-install: install rar manually:\n  %s\n' "$hint"
+      return 1
+      ;;
+  esac
+
+  if need_cmd rar; then
+    printf 'rar installed successfully.\n'
+  else
+    printf 'btx-install: rar install finished but rar is still missing on PATH.\n'
+    return 1
+  fi
+}
+
 ensure_rc_file() {
   rc_file=$1
   if [ -e "$rc_file" ] && [ ! -f "$rc_file" ]; then
@@ -166,6 +280,8 @@ if [ "$action" = "update" ]; then
 else
   printf 'Installed btx to: %s\n' "$INSTALL_DIR/btx"
 fi
+
+try_install_rar || true
 
 should_restart_shell() {
   [ -n "${CI:-}" ] && return 1

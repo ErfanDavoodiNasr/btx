@@ -39,14 +39,87 @@ ZIP_CMD=${BTX_ZIP:-zip}
 RAR_CMD=${BTX_RAR:-rar}
 no_clobber=0
 
-require_cmd() {
-  local tool=$1
-  case "$tool" in
-    */*)
-      [ -x "$tool" ] || die "missing required tool: $tool"
+tool_install_hint() {
+  local name=$1
+  local os
+  os=$(uname -s 2>/dev/null || printf 'unknown')
+
+  case "$name" in
+    tar)
+      case "$os" in
+        Darwin) printf '%s\n' 'install tar via Xcode Command Line Tools: xcode-select --install' ;;
+        Linux) printf '%s\n' 'install tar via your package manager (e.g. sudo apt install tar)' ;;
+        *) printf '%s\n' 'install tar via your system package manager' ;;
+      esac
+      ;;
+    zip)
+      case "$os" in
+        Darwin) printf '%s\n' 'install zip via Xcode Command Line Tools: xcode-select --install' ;;
+        Linux) printf '%s\n' 'install zip via your package manager (e.g. sudo apt install zip)' ;;
+        *) printf '%s\n' 'install zip via your system package manager' ;;
+      esac
+      ;;
+    rar)
+      case "$os" in
+        Darwin)
+          if command -v brew >/dev/null 2>&1; then
+            printf '%s\n' 'install rar with Homebrew: brew install rar'
+          else
+            printf '%s\n' 'install rar from https://www.rarlab.com/download.htm or install Homebrew first'
+          fi
+          ;;
+        Linux)
+          if command -v apt-get >/dev/null 2>&1; then
+            printf '%s\n' 'install rar with: sudo apt install rar'
+          elif command -v dnf >/dev/null 2>&1; then
+            printf '%s\n' 'install rar with: sudo dnf install rar'
+          elif command -v yum >/dev/null 2>&1; then
+            printf '%s\n' 'install rar with: sudo yum install rar'
+          elif command -v pacman >/dev/null 2>&1; then
+            printf '%s\n' 'install rar with: sudo pacman -S rar'
+          elif command -v zypper >/dev/null 2>&1; then
+            printf '%s\n' 'install rar with: sudo zypper install rar'
+          elif command -v apk >/dev/null 2>&1; then
+            printf '%s\n' 'rar is rarely packaged on Alpine; see https://www.rarlab.com/download.htm'
+          else
+            printf '%s\n' 'install rar via your package manager or from https://www.rarlab.com/download.htm'
+          fi
+          ;;
+        *)
+          printf '%s\n' 'install rar from https://www.rarlab.com/download.htm'
+          ;;
+      esac
       ;;
     *)
-      command -v "$tool" >/dev/null 2>&1 || die "missing required tool: $tool"
+      return 1
+      ;;
+  esac
+}
+
+die_missing_tool() {
+  local tool=$1
+  local hint_name=${2:-}
+
+  printf 'btx: missing required tool: %s\n' "$tool" >&2
+  if [ -n "$hint_name" ]; then
+    hint=$(tool_install_hint "$hint_name" || true)
+    if [ -n "$hint" ]; then
+      printf 'btx: %s\n' "$hint" >&2
+    fi
+  fi
+  exit 1
+}
+
+require_cmd() {
+  local tool=$1
+  local hint_name=${2:-}
+
+  case "$tool" in
+    */*)
+      [ -x "$tool" ] || die_missing_tool "$tool" "$hint_name"
+      ;;
+    *)
+      command -v "$tool" >/dev/null 2>&1 || die_missing_tool "$tool" "$hint_name"
       ;;
   esac
 }
@@ -95,9 +168,9 @@ require_tools() {
 
   if [ -n "$archive_format" ]; then
     case "$archive_format" in
-      tar|tar-gz) require_cmd "$TAR_CMD" ;;
-      zip) require_cmd "$ZIP_CMD" ;;
-      rar) require_cmd "$RAR_CMD" ;;
+      tar|tar-gz) require_cmd "$TAR_CMD" tar ;;
+      zip) require_cmd "$ZIP_CMD" zip ;;
+      rar) require_cmd "$RAR_CMD" rar ;;
       *) die "unknown archive format: $archive_format" ;;
     esac
   fi

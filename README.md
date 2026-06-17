@@ -28,13 +28,13 @@ Note: `rar` is not installed by default on many systems; install it via your pac
 
 Override tool paths when needed (useful for `./mvnw` or custom Java installs):
 
-| Variable  | Purpose                         |
-|-----------|---------------------------------|
-| `BTX_MVN` | Maven command or absolute path   |
-| `BTX_JAVA`| Java command or absolute path    |
-| `BTX_TAR` | Tar command or absolute path     |
-| `BTX_ZIP` | Zip command or absolute path     |
-| `BTX_RAR` | Rar command or absolute path     |
+| Variable   | Purpose                        |
+|------------|--------------------------------|
+| `BTX_MVN`  | Maven command or absolute path |
+| `BTX_JAVA` | Java command or absolute path  |
+| `BTX_TAR`  | Tar command or absolute path   |
+| `BTX_ZIP`  | Zip command or absolute path   |
+| `BTX_RAR`  | Rar command or absolute path   |
 
 Example:
 
@@ -117,18 +117,18 @@ Run `btx -h` or `btx --help` for the same summary when you forget the supported 
 
 ### Options
 
-| Option | Description |
-|--------|-------------|
-| `-st`, `--skip-tests` | Skip tests for `build`, `run`, `install`, and `build-group`. |
-| `-t`, `--target-dir <dir>` | Look for built JARs in `<dir>` (default: `target/`). |
-| `-o`, `--out <dir>` | Move the built JAR (first non-test, non-sources artifact found in `target/` or the directory set with `--target-dir`) into `<dir>`, overwriting any existing file with the same name; fails if only auxiliary artifacts exist; directories are created as needed. |
-| `--tar` | Produce a `.tar` archive; stored in the JAR directory (default `target/`) unless `--out` is provided (the JAR stays where it was built). |
-| `--tar-gz` | Produce a `.tar.gz` archive; stored in the JAR directory (default `target/`) unless `--out` is provided (the JAR stays where it was built). |
-| `--zip` | Produce a `.zip` archive; stored in the JAR directory (default `target/`) unless `--out` is provided (the JAR stays where it was built). |
-| `--rar` | Produce a `.rar` archive; stored in the JAR directory (default `target/`) unless `--out` is provided (the JAR stays where it was built). |
-| `-j`, `--jobs <n>` | Run `build-group` in parallel with up to `<n>` jobs (implies `--skip-tests`). |
-| `-h`, `--help` | Show help text and exit. |
-| `--` | Marks the end of option parsing; any following arguments are passed directly to the command's argument list. |
+| Option                     | Description                                                                                                                                                                                                                                                       |
+|----------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `-st`, `--skip-tests`      | Skip tests for `build`, `run`, `install`, and `build-group`.                                                                                                                                                                                                      |
+| `-t`, `--target-dir <dir>` | Look for built JARs in `<dir>` (default: `target/`).                                                                                                                                                                                                              |
+| `-o`, `--out <dir>`        | Move the built JAR (first non-test, non-sources artifact found in `target/` or the directory set with `--target-dir`) into `<dir>`, overwriting any existing file with the same name; fails if only auxiliary artifacts exist; directories are created as needed. |
+| `--tar`                    | Produce a `.tar` archive; stored in the JAR directory (default `target/`) unless `--out` is provided (the JAR stays where it was built).                                                                                                                          |
+| `--tar-gz`                 | Produce a `.tar.gz` archive; stored in the JAR directory (default `target/`) unless `--out` is provided (the JAR stays where it was built).                                                                                                                       |
+| `--zip`                    | Produce a `.zip` archive; stored in the JAR directory (default `target/`) unless `--out` is provided (the JAR stays where it was built).                                                                                                                          |
+| `--rar`                    | Produce a `.rar` archive; stored in the JAR directory (default `target/`) unless `--out` is provided (the JAR stays where it was built).                                                                                                                          |
+| `-j`, `--jobs <n>`         | Run `build-group` in parallel with up to `<n>` jobs (implies `--skip-tests`).                                                                                                                                                                                     |
+| `-h`, `--help`             | Show help text and exit.                                                                                                                                                                                                                                          |
+| `--`                       | Marks the end of option parsing; any following arguments are passed directly to the command's argument list.                                                                                                                                                      |
 
 ### Behavior notes
 
