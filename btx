@@ -15,21 +15,23 @@ Commands:
   run          Build the project, then run the primary JAR (forwards args)
   test         Execute the project's test phase only
   install      Build the project and install artifacts to the local repository
-  build-group  Build Maven projects under one or more directories
 
 Options:
-  -st, --skip-tests  Disable test execution (build, run, install, build-group)
+  -st, --skip-tests  Disable test execution (build, run, install; not valid for test)
+  -g, --group        Run the command on every Maven project under the given dirs
+                     (dirs are the positional args; default: current directory)
   -t, --target-dir <dir> Look for built JARs in <dir> (default: target/)
   -o, --out <dir>    Move the built JAR into <dir> when a JAR is produced
-  --clean            Force mvn clean (default for build, test, install, build-group)
-  -nc, --no-clean    Skip mvn clean for incremental Maven (default for run)
   --tar              Archive the JAR as .tar (into the JAR directory unless -o is set)
   --tar-gz           Archive the JAR as .tar.gz (into the JAR directory unless -o is set)
   --zip              Archive the JAR as .zip (into the JAR directory unless -o is set)
   --rar              Archive the JAR as .rar (into the JAR directory unless -o is set)
-  -j, --jobs <n>     Parallel build-group jobs (implies --skip-tests)
+  -j, --jobs <n>     Parallel group jobs (requires -g/--group; implies --skip-tests except for test)
   -h, --help   Show this help and exit
   --           End of options; pass remaining args to the command
+
+Notes:
+  Every Maven invocation starts with clean (mvn clean …).
 USAGE
   exit "${1:-1}"
 }
@@ -158,7 +160,8 @@ resolve_maven_cmd() {
 }
 
 require_tools() {
-  if [ "$1" = "build-group" ] && is_relative_path "$MAVEN_CMD_RAW"; then
+  # Relative BTX_MVN (e.g. ./mvnw) is resolved per project in group mode
+  if [ "${group_mode:-0}" -eq 1 ] && is_relative_path "$MAVEN_CMD_RAW"; then
     :
   else
     require_cmd "$(resolve_maven_cmd)"
@@ -189,9 +192,7 @@ parse_args() {
   out_dir=
   archive_format=
   jobs_limit=1
-  force_clean=0
-  no_clean=0
-  maven_clean=1
+  group_mode=0
   args=()
 
   while [ $# -gt 0 ]; do
@@ -199,11 +200,8 @@ parse_args() {
       -st|--skip-tests)
         skip_tests=1
         ;;
-      --clean)
-        force_clean=1
-        ;;
-      -nc|--no-clean)
-        no_clean=1
+      -g|--group)
+        group_mode=1
         ;;
       -t|--target-dir)
         shift
@@ -232,8 +230,10 @@ parse_args() {
         shift
         [ $# -gt 0 ] || die "missing argument for -j/--jobs"
         jobs_limit=$1
+        # Reject non-digits and leading zeros (bash treats 08 as invalid octal on some platforms)
         case "$jobs_limit" in
           ''|*[!0-9]*) die "invalid jobs value: $jobs_limit" ;;
+          0*) die "invalid jobs value: $jobs_limit" ;;
         esac
         [ "$jobs_limit" -ge 1 ] || die "jobs must be >= 1"
         ;;
@@ -261,31 +261,6 @@ parse_args() {
   arg_count=${#args[@]}
 }
 
-resolve_maven_clean_flag() {
-  if [ "$force_clean" -eq 1 ] && [ "$no_clean" -eq 1 ]; then
-    die "cannot use --clean and --no-clean together"
-  fi
-  if [ "$force_clean" -eq 1 ]; then
-    maven_clean=1
-    return
-  fi
-  if [ "$no_clean" -eq 1 ]; then
-    maven_clean=0
-    return
-  fi
-  case "$1" in
-    run) maven_clean=0 ;;
-    *) maven_clean=1 ;;
-  esac
-}
-
-can_skip_run_build() {
-  [ "$skip_tests" -eq 1 ] || return 1
-  [ "$maven_clean" -eq 0 ] || return 1
-  needs_package_build && return 1
-  return 0
-}
-
 set_archive_format() {
   format=$1
   if [ -n "$archive_format" ] && [ "$archive_format" != "$format" ]; then
@@ -306,20 +281,14 @@ resolve_out_dir() {
 
 run_maven_goal() {
   local goal=$1
-  local use_clean=${2:-1}
   local mvn_cmd
   mvn_cmd=$(resolve_maven_cmd)
   require_cmd "$mvn_cmd"
-  if [ "$use_clean" -eq 1 ]; then
-    if [ "$skip_tests" -eq 1 ]; then
-      "$mvn_cmd" clean "$goal" -DskipTests
-    else
-      "$mvn_cmd" clean "$goal"
-    fi
-  elif [ "$skip_tests" -eq 1 ]; then
-    "$mvn_cmd" "$goal" -DskipTests
+  # Always clean so every command starts from a fresh target/
+  if [ "$skip_tests" -eq 1 ]; then
+    "$mvn_cmd" clean "$goal" -DskipTests
   else
-    "$mvn_cmd" "$goal"
+    "$mvn_cmd" clean "$goal"
   fi
 }
 
@@ -327,39 +296,20 @@ uses_spring_boot() {
   grep -Eq 'spring-boot-maven-plugin|spring-boot-starter-parent' pom.xml 2>/dev/null
 }
 
-needs_package_build() {
-  local jar_path
-
-  jar_path=$(find_jar "$jar_dir" 1 1) || return 0
-
-  if [ "pom.xml" -nt "$jar_path" ]; then
-    return 0
-  fi
-
-  if [ -d src ] && find src -type f -newer "$jar_path" -print -quit 2>/dev/null | grep -q .; then
-    return 0
-  fi
-
-  return 1
-}
-
 run_spring_boot() {
   local mvn_cmd
   local -a mvn_args
   local joined_args
+  local -a run_args=("$@")
 
   mvn_cmd=$(resolve_maven_cmd)
   require_cmd "$mvn_cmd"
-  mvn_args=()
-  if [ "$maven_clean" -eq 1 ]; then
-    mvn_args+=(clean)
-  fi
-  mvn_args+=(spring-boot:run)
+  mvn_args=(clean spring-boot:run)
   if [ "$skip_tests" -eq 1 ]; then
     mvn_args+=(-DskipTests)
   fi
-  if [ "$arg_count" -gt 0 ]; then
-    joined_args=$(printf '%s ' "${args[@]}")
+  if [ "${#run_args[@]}" -gt 0 ]; then
+    joined_args=$(printf '%s ' "${run_args[@]}")
     joined_args=${joined_args% }
     mvn_args+=("-Dspring-boot.run.arguments=$joined_args")
   fi
@@ -479,6 +429,7 @@ package_jar() {
       if [ "$no_clobber" -eq 1 ] && [ -n "$out_dir_abs" ] && [ "$dest_dir" = "$out_dir_abs" ] && [ -e "$dest_path" ]; then
         die "artifact already exists in output directory: $dest_path"
       fi
+      rm -f "$dest_path"
       "$TAR_CMD" -cf "$dest_path" -C "$jar_dir" "$jar_name"
       ;;
     tar-gz)
@@ -487,6 +438,7 @@ package_jar() {
       if [ "$no_clobber" -eq 1 ] && [ -n "$out_dir_abs" ] && [ "$dest_dir" = "$out_dir_abs" ] && [ -e "$dest_path" ]; then
         die "artifact already exists in output directory: $dest_path"
       fi
+      rm -f "$dest_path"
       "$TAR_CMD" -czf "$dest_path" -C "$jar_dir" "$jar_name"
       ;;
     zip)
@@ -495,6 +447,8 @@ package_jar() {
       if [ "$no_clobber" -eq 1 ] && [ -n "$out_dir_abs" ] && [ "$dest_dir" = "$out_dir_abs" ] && [ -e "$dest_path" ]; then
         die "artifact already exists in output directory: $dest_path"
       fi
+      # zip updates existing archives in place; remove first for a clean single-entry archive
+      rm -f "$dest_path"
       "$ZIP_CMD" -j "$dest_path" "$jar_path"
       ;;
     rar)
@@ -503,7 +457,8 @@ package_jar() {
       if [ "$no_clobber" -eq 1 ] && [ -n "$out_dir_abs" ] && [ "$dest_dir" = "$out_dir_abs" ] && [ -e "$dest_path" ]; then
         die "artifact already exists in output directory: $dest_path"
       fi
-      "$RAR_CMD" a -ep "$dest_path" "$jar_path"
+      rm -f "$dest_path"
+      "$RAR_CMD" a -ep -o+ "$dest_path" "$jar_path"
       ;;
     *)
       die "unknown archive format: $archive_format"
@@ -540,7 +495,7 @@ output_artifact() {
 cmd_build() {
   no_clobber=0
   require_pom
-  run_maven_goal package "$maven_clean"
+  run_maven_goal package
   if [ -n "$archive_format" ] || [ -n "$out_dir_abs" ]; then
     jar_path=$(find_jar "$jar_dir" 0)
     output_artifact "$jar_path"
@@ -548,20 +503,21 @@ cmd_build() {
 }
 
 cmd_run() {
+  local -a run_args=("$@")
   require_pom
   if uses_spring_boot; then
-    run_spring_boot
+    if [ "${#run_args[@]}" -gt 0 ]; then
+      run_spring_boot "${run_args[@]}"
+    else
+      run_spring_boot
+    fi
     return
   fi
 
-  if can_skip_run_build; then
-    jar_path=$(find_jar "$jar_dir" 1)
-  else
-    run_maven_goal package "$maven_clean"
-    jar_path=$(find_jar "$jar_dir" 1)
-  fi
-  if [ "$arg_count" -gt 0 ]; then
-    "$JAVA_CMD" -jar "$jar_path" "${args[@]}"
+  run_maven_goal package
+  jar_path=$(find_jar "$jar_dir" 1)
+  if [ "${#run_args[@]}" -gt 0 ]; then
+    "$JAVA_CMD" -jar "$jar_path" "${run_args[@]}"
   else
     "$JAVA_CMD" -jar "$jar_path"
   fi
@@ -569,44 +525,64 @@ cmd_run() {
 
 cmd_test() {
   require_pom
-  run_maven_goal test "$maven_clean"
+  run_maven_goal test
 }
 
 cmd_install() {
   no_clobber=0
   require_pom
-  run_maven_goal install "$maven_clean"
+  run_maven_goal install
   if [ -n "$archive_format" ] || [ -n "$out_dir_abs" ]; then
     jar_path=$(find_jar "$jar_dir" 0)
     output_artifact "$jar_path"
   fi
 }
 
-build_project() {
-  proj_dir=$1
+run_project() {
+  local action=$1
+  local proj_dir=$2
   (
     cd "$proj_dir" || exit 1
-    if ! run_maven_goal package "$maven_clean"; then
-      exit 1
-    fi
-    if [ -n "$archive_format" ] || [ -n "$out_dir_abs" ]; then
-      jar_path=$(find_jar "$jar_dir" 0)
-      output_artifact "$jar_path"
-    fi
+    case "$action" in
+      build)
+        run_maven_goal package || exit 1
+        if [ -n "$archive_format" ] || [ -n "$out_dir_abs" ]; then
+          jar_path=$(find_jar "$jar_dir" 0)
+          output_artifact "$jar_path"
+        fi
+        ;;
+      install)
+        run_maven_goal install || exit 1
+        if [ -n "$archive_format" ] || [ -n "$out_dir_abs" ]; then
+          jar_path=$(find_jar "$jar_dir" 0)
+          output_artifact "$jar_path"
+        fi
+        ;;
+      test)
+        run_maven_goal test || exit 1
+        ;;
+      run)
+        # Group run does not forward JAR args (positional args are group dirs)
+        cmd_run || exit 1
+        ;;
+      *)
+        die "internal: unknown group action: $action"
+        ;;
+    esac
   )
 }
 
-record_build_group_failure() {
+record_group_failure() {
   failed_proj=$1
-  build_group_failed=$((build_group_failed + 1))
-  build_group_failed_projects+=("$failed_proj")
+  group_failed=$((group_failed + 1))
+  group_failed_projects+=("$failed_proj")
 }
 
 record_group_path_error() {
   failed_path=$1
   reason=$2
-  build_group_group_errors+=("$failed_path")
-  build_group_group_error_reasons+=("$reason")
+  group_path_errors+=("$failed_path")
+  group_path_error_reasons+=("$reason")
 }
 
 collect_group_path() {
@@ -620,7 +596,7 @@ collect_group_path() {
   while IFS= read -r pom; do
     found=1
     proj_dir=$(dirname "$pom")
-    build_group_projects+=("$proj_dir")
+    group_projects+=("$proj_dir")
   done < <(find "$group_path" -type d -name target -prune -o -type f -name "pom.xml" -print)
 
   if [ "$found" -ne 1 ]; then
@@ -629,98 +605,101 @@ collect_group_path() {
   fi
 }
 
-run_build_group_sequential() {
-  if [ "${#build_group_projects[@]}" -eq 0 ]; then
+run_group_sequential() {
+  local action=$1
+  if [ "${#group_projects[@]}" -eq 0 ]; then
     return 0
   fi
-  for proj_dir in "${build_group_projects[@]}"; do
-    build_group_total=$((build_group_total + 1))
-    if build_project "$proj_dir"; then
-      build_group_success=$((build_group_success + 1))
+  for proj_dir in "${group_projects[@]}"; do
+    group_total=$((group_total + 1))
+    if run_project "$action" "$proj_dir"; then
+      group_success=$((group_success + 1))
     else
-      record_build_group_failure "$proj_dir"
+      record_group_failure "$proj_dir"
     fi
   done
 }
 
-wait_for_build_job() {
-  while :; do
-    for i in "${!build_group_pids[@]}"; do
-      pid=${build_group_pids[$i]}
-      [ -n "$pid" ] || continue
-      if ! kill -0 "$pid" 2>/dev/null; then
-        if wait "$pid"; then
-          build_group_success=$((build_group_success + 1))
-        else
-          record_build_group_failure "${build_group_pid_projects[$i]}"
-        fi
-        build_group_pids[$i]=
-        build_group_pid_projects[$i]=
-        build_group_active=$((build_group_active - 1))
-        return
-      fi
-    done
-    sleep 0.1
+wait_for_group_job() {
+  # Wait on the oldest active PID. Avoids fractional sleep (BusyBox) and
+  # bash 4.3+ wait -n (unavailable on macOS system bash 3.2).
+  local i pid
+  for i in "${!group_pids[@]}"; do
+    pid=${group_pids[$i]}
+    [ -n "$pid" ] || continue
+    if wait "$pid"; then
+      group_success=$((group_success + 1))
+    else
+      record_group_failure "${group_pid_projects[$i]}"
+    fi
+    group_pids[$i]=
+    group_pid_projects[$i]=
+    group_active=$((group_active - 1))
+    return
   done
 }
 
-run_build_group_parallel() {
-  if [ "${#build_group_projects[@]}" -eq 0 ]; then
+run_group_parallel() {
+  local action=$1
+  if [ "${#group_projects[@]}" -eq 0 ]; then
     return 0
   fi
-  build_group_pids=()
-  build_group_pid_projects=()
-  build_group_active=0
+  group_pids=()
+  group_pid_projects=()
+  group_active=0
 
-  for proj_dir in "${build_group_projects[@]}"; do
-    build_group_total=$((build_group_total + 1))
-    (build_project "$proj_dir") &
-    build_group_pids+=("$!")
-    build_group_pid_projects+=("$proj_dir")
-    build_group_active=$((build_group_active + 1))
+  for proj_dir in "${group_projects[@]}"; do
+    group_total=$((group_total + 1))
+    (run_project "$action" "$proj_dir") &
+    group_pids+=("$!")
+    group_pid_projects+=("$proj_dir")
+    group_active=$((group_active + 1))
 
-    if [ "$build_group_active" -ge "$jobs_limit" ]; then
-      wait_for_build_job
+    if [ "$group_active" -ge "$jobs_limit" ]; then
+      wait_for_group_job
     fi
   done
 
-  while [ "$build_group_active" -gt 0 ]; do
-    wait_for_build_job
+  while [ "$group_active" -gt 0 ]; do
+    wait_for_group_job
   done
 }
 
-report_build_group_summary() {
-  printf '\nBuild-group summary:\n'
-  printf '  Total projects: %s\n' "$build_group_total"
-  printf '  Succeeded: %s\n' "$build_group_success"
-  printf '  Failed: %s\n' "$build_group_failed"
+report_group_summary() {
+  local action=$1
+  printf '\nGroup %s summary:\n' "$action"
+  printf '  Total projects: %s\n' "$group_total"
+  printf '  Succeeded: %s\n' "$group_success"
+  printf '  Failed: %s\n' "$group_failed"
 
-  if [ "${#build_group_failed_projects[@]}" -gt 0 ]; then
+  if [ "${#group_failed_projects[@]}" -gt 0 ]; then
     printf '  Failed projects:\n'
-    for failed_proj in "${build_group_failed_projects[@]}"; do
+    for failed_proj in "${group_failed_projects[@]}"; do
       printf '    - %s\n' "$failed_proj"
     done
   fi
 
-  if [ "${#build_group_group_errors[@]}" -gt 0 ]; then
+  if [ "${#group_path_errors[@]}" -gt 0 ]; then
     printf '  Group path issues:\n'
-    for i in "${!build_group_group_errors[@]}"; do
-      printf '    - %s (%s)\n' "${build_group_group_errors[$i]}" "${build_group_group_error_reasons[$i]}"
+    for i in "${!group_path_errors[@]}"; do
+      printf '    - %s (%s)\n' "${group_path_errors[$i]}" "${group_path_error_reasons[$i]}"
     done
   fi
 }
 
-cmd_build_group() {
+cmd_group() {
+  local action=$1
   no_clobber=0
-  build_group_total=0
-  build_group_success=0
-  build_group_failed=0
-  build_group_failed_projects=()
-  build_group_group_errors=()
-  build_group_group_error_reasons=()
-  build_group_projects=()
+  group_total=0
+  group_success=0
+  group_failed=0
+  group_failed_projects=()
+  group_path_errors=()
+  group_path_error_reasons=()
+  group_projects=()
 
-  if [ "$jobs_limit" -gt 1 ]; then
+  # Parallel jobs imply skip-tests except for the test command itself
+  if [ "$jobs_limit" -gt 1 ] && [ "$action" != "test" ]; then
     skip_tests=1
   fi
 
@@ -733,14 +712,14 @@ cmd_build_group() {
   fi
 
   if [ "$jobs_limit" -gt 1 ]; then
-    run_build_group_parallel
+    run_group_parallel "$action"
   else
-    run_build_group_sequential
+    run_group_sequential "$action"
   fi
 
-  report_build_group_summary
+  report_group_summary "$action"
 
-  if [ "$build_group_failed" -gt 0 ] || [ "${#build_group_group_errors[@]}" -gt 0 ]; then
+  if [ "$group_failed" -gt 0 ] || [ "${#group_path_errors[@]}" -gt 0 ]; then
     return 1
   fi
 }
@@ -762,10 +741,36 @@ main() {
   parse_args "$@"
   BASE_PWD=$(pwd)
   resolve_out_dir
-  resolve_maven_clean_flag "$cmd"
 
-  if [ "$cmd" != "build-group" ] && [ "$jobs_limit" -ne 1 ]; then
-    die "-j/--jobs is only supported for build-group"
+  if [ "$jobs_limit" -ne 1 ] && [ "$group_mode" -ne 1 ]; then
+    die "-j/--jobs requires -g/--group"
+  fi
+
+  if [ "$group_mode" -eq 1 ]; then
+    case "$cmd" in
+      build|install)
+        require_tools "$cmd"
+        cmd_group "$cmd"
+        ;;
+      test)
+        [ "$skip_tests" -eq 0 ] || die "-st/--skip-tests is not valid for test"
+        [ "$jar_dir_set" -eq 0 ] || die "-t/--target-dir is not valid for test"
+        [ -z "$out_dir" ] || die "-o/--out is only supported for build and install"
+        [ -z "$archive_format" ] || die "archive options are only supported for build and install"
+        require_tools "$cmd"
+        cmd_group test
+        ;;
+      run)
+        [ -z "$out_dir" ] || die "-o/--out is only supported for build and install"
+        [ -z "$archive_format" ] || die "archive options are only supported for build and install"
+        require_tools "$cmd"
+        cmd_group run
+        ;;
+      *)
+        die "-g/--group is not supported for command: $cmd"
+        ;;
+    esac
+    return
   fi
 
   case "$cmd" in
@@ -775,16 +780,20 @@ main() {
       cmd_build
       ;;
     run)
-      [ -z "$out_dir" ] || die "-o/--out is only supported for build, install, and build-group"
-      [ -z "$archive_format" ] || die "archive options are only supported for build, install, and build-group"
+      [ -z "$out_dir" ] || die "-o/--out is only supported for build and install"
+      [ -z "$archive_format" ] || die "archive options are only supported for build and install"
       require_tools "$cmd"
-      cmd_run
+      if [ "$arg_count" -gt 0 ]; then
+        cmd_run "${args[@]}"
+      else
+        cmd_run
+      fi
       ;;
     test)
       [ "$skip_tests" -eq 0 ] || die "-st/--skip-tests is not valid for test"
       [ "$jar_dir_set" -eq 0 ] || die "-t/--target-dir is not valid for test"
-      [ -z "$out_dir" ] || die "-o/--out is only supported for build, install, and build-group"
-      [ -z "$archive_format" ] || die "archive options are only supported for build, install, and build-group"
+      [ -z "$out_dir" ] || die "-o/--out is only supported for build and install"
+      [ -z "$archive_format" ] || die "archive options are only supported for build and install"
       [ "$arg_count" -eq 0 ] || die "unexpected arguments for test"
       require_tools "$cmd"
       cmd_test
@@ -793,10 +802,6 @@ main() {
       [ "$arg_count" -eq 0 ] || die "unexpected arguments for install"
       require_tools "$cmd"
       cmd_install
-      ;;
-    build-group)
-      require_tools "$cmd"
-      cmd_build_group
       ;;
     *)
       die "unknown command: $cmd"

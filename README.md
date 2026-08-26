@@ -5,9 +5,8 @@ multi-directory collections of Java artifacts.
 
 ## Why use `btx`?
 
-- Thin wrapper that enforces consistent `mvn clean …` workflows, optional test skipping, and artifact
-  collection/archiving.
-- Works across single-project directories and sets of directories (`build-group`), including parallel builds, without
+- Thin wrapper that always runs `mvn clean …`, with optional test skipping and artifact collection/archiving.
+- Works across single-project directories and sets of directories (`-g` / `--group`), including parallel jobs, without
   shell loops.
 - Provides convenient predefined options while still respecting Maven conventions and artifacts.
 
@@ -19,6 +18,9 @@ multi-directory collections of Java artifacts.
 - `zip` (required only when creating `.zip` archives)
 - `rar` (required only when creating `.rar` archives)
 - Bash 3.2+ (macOS ships 3.2; Linux distributions usually ship newer)
+
+`btx` itself is a Bash script (`#!/usr/bin/env bash`). You can invoke it from zsh, sh, fish, or any other login shell;
+the shebang still runs it under Bash. Auto-completion is provided for Bash and zsh.
 
 Make sure each executable is available on your `PATH` before installing `btx`.
 Tested on Linux and macOS.
@@ -107,36 +109,38 @@ Run `btx -h` or `btx --help` for the same summary when you forget the supported 
 
 ### Commands
 
-| Command                 | Description                                                                                                                             |
-|-------------------------|-----------------------------------------------------------------------------------------------------------------------------------------|
-| `build`                 | `mvn clean package`; packages the main artifact after running tests (unless `-st`).                                                     |
-| `run`                   | Builds the project then executes `java -jar <artifact>`; extra args are forwarded to the JAR.                                           |
-| `test`                  | `mvn clean test`; useful when you only want the verification phase.                                                                     |
-| `install`               | `mvn clean install`; installs artifacts into your local Maven repository.                                                               |
-| `build-group [dir ...]` | Recursively finds `pom.xml` files under each provided directory (current directory when omitted) and runs `mvn clean package` for each. |
+| Command   | Description                                                                           |
+|-----------|---------------------------------------------------------------------------------------|
+| `build`   | `mvn clean package`; packages the main artifact after running tests (unless `-st`).   |
+| `run`     | `mvn clean package` then `java -jar <artifact>`; extra args are forwarded to the JAR. |
+| `test`    | `mvn clean test`; useful when you only want the verification phase.                   |
+| `install` | `mvn clean install`; installs artifacts into your local Maven repository.             |
 
 ### Options
 
 | Option                     | Description                                                                                                                                                                                                                                                       |
 |----------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `-st`, `--skip-tests`      | Skip tests for `build`, `run`, `install`, and `build-group`.                                                                                                                                                                                                      |
+| `-st`, `--skip-tests`      | Skip tests for `build`, `run`, and `install` (not valid for `test`).                                                                                                                                                                                              |
+| `-g`, `--group`            | Run the command on every Maven project under the given directories (positional args; default: current directory). Works with `build`, `run`, `test`, and `install`.                                                                                               |
 | `-t`, `--target-dir <dir>` | Look for built JARs in `<dir>` (default: `target/`).                                                                                                                                                                                                              |
 | `-o`, `--out <dir>`        | Move the built JAR (first non-test, non-sources artifact found in `target/` or the directory set with `--target-dir`) into `<dir>`, overwriting any existing file with the same name; fails if only auxiliary artifacts exist; directories are created as needed. |
 | `--tar`                    | Produce a `.tar` archive; stored in the JAR directory (default `target/`) unless `--out` is provided (the JAR stays where it was built).                                                                                                                          |
 | `--tar-gz`                 | Produce a `.tar.gz` archive; stored in the JAR directory (default `target/`) unless `--out` is provided (the JAR stays where it was built).                                                                                                                       |
 | `--zip`                    | Produce a `.zip` archive; stored in the JAR directory (default `target/`) unless `--out` is provided (the JAR stays where it was built).                                                                                                                          |
 | `--rar`                    | Produce a `.rar` archive; stored in the JAR directory (default `target/`) unless `--out` is provided (the JAR stays where it was built).                                                                                                                          |
-| `-j`, `--jobs <n>`         | Run `build-group` in parallel with up to `<n>` jobs (implies `--skip-tests`).                                                                                                                                                                                     |
+| `-j`, `--jobs <n>`         | Run group mode in parallel with up to `<n>` jobs (requires `-g`; implies `--skip-tests` except for `test`).                                                                                                                                                       |
 | `-h`, `--help`             | Show help text and exit.                                                                                                                                                                                                                                          |
 | `--`                       | Marks the end of option parsing; any following arguments are passed directly to the command's argument list.                                                                                                                                                      |
 
 ### Behavior notes
 
+- Every Maven invocation starts with `clean` (`mvn clean …`). There is no `--no-clean` mode.
 - Commands that target a single project require a `pom.xml` in the current directory.
-- `run` passes any trailing arguments to the `java -jar` invocation (use `--` when your args start with `-`).
-- `build-group` reuses Maven `clean package` for every directory containing a `pom.xml` that `find` discovers; in
+- `run` passes any trailing arguments to the `java -jar` invocation (use `--` when your args start with `-`). In group
+  mode (`-g`), positional args are directory roots — JAR args are not forwarded.
+- `-g` / `--group` reuses the chosen command for every directory containing a `pom.xml` that `find` discovers; in
   multi-module roots this may skip the reactor order, so prefer `btx build` from the root for multi-module coordination.
-- `--jobs` runs `build-group` in parallel and automatically skips tests.
+- `--jobs` requires `-g` and automatically skips tests (except when the command is `test`).
 - `--tar`, `--tar-gz`, `--zip`, and `--rar` only work when the build outputs a JAR in `target/` (or the directory set
   with `--target-dir`); `pom` packaging or artifact-less modules will simply fail to produce a file.
 - `--tar` creates `<artifact-name>.tar`, `--tar-gz` creates `<artifact-name>.tar.gz`, `--zip` creates
@@ -214,13 +218,25 @@ Restart or reload your shell for completion scripts to take effect.
   btx build --target-dir ./output --zip
   ```
 
-- Archive release artifacts from several roots into `./release`:
+- Build several roots into `./release`:
 
   ```sh
-  btx build-group ./services ./libs --out ./release --tar-gz
+  btx build -g ./services ./libs --out ./release --tar-gz
   ```
 
-- Run a billing microservice without running tests to iterate faster:
+- Test every project under `./services`:
+
+  ```sh
+  btx test -g ./services
+  ```
+
+- Install every project under `./libs` with 4 parallel jobs:
+
+  ```sh
+  btx install -g ./libs -j 4
+  ```
+
+- Run a billing microservice without running tests:
 
   ```sh
   cd ./services/billing
@@ -236,7 +252,7 @@ Restart or reload your shell for completion scripts to take effect.
 - Handle directory names that start with `-` by stopping option parsing:
 
   ```sh
-  btx build-group -- ./-legacy ./-experimental --out ./release --tar-gz
+  btx build -g -- ./-legacy ./-experimental --out ./release --tar-gz
   ```
 
 - Build a multi-module reactor root once instead of scanning every module:

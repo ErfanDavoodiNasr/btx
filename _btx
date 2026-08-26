@@ -2,78 +2,20 @@
 
 _arguments -s -C \
   '(-h --help)'{-h,--help}'[Show help]' \
-  '1:command:(build run test install build-group)' \
+  '1:command:(build run test install)' \
   '*::arg:->args'
 
 case $state in
   args)
-    case $words[2] in
-      build)
+    case $words[1] in
+      build|install)
         _arguments -s \
           '-st[Disable test execution]' \
           '--skip-tests[Disable test execution]' \
-          '-nc[Skip mvn clean (incremental build)]' \
-          '--no-clean[Skip mvn clean (incremental build)]' \
-          '--clean[Force mvn clean before build]' \
-          '-t[Jar directory (default: target/)]:directory:_files -/' \
-          '--target-dir[Jar directory (default: target/)]:directory:_files -/' \
-          '-h[Show help]' \
-          '--help[Show help]' \
-          '-o[Output directory]:directory:_files -/' \
-          '--out[Output directory]:directory:_files -/' \
-          '--tar[Create .tar archive]' \
-          '--tar-gz[Create .tar.gz archive]' \
-          '--zip[Create .zip archive]' \
-          '--rar[Create .rar archive]'
-        ;;
-      run)
-        _arguments -s \
-          '-st[Disable test execution]' \
-          '--skip-tests[Disable test execution]' \
-          '-nc[Skip mvn clean (default for run)]' \
-          '--no-clean[Skip mvn clean (default for run)]' \
-          '--clean[Force mvn clean before run]' \
-          '-t[Jar directory (default: target/)]:directory:_files -/' \
-          '--target-dir[Jar directory (default: target/)]:directory:_files -/' \
-          '-h[Show help]' \
-          '--help[Show help]' \
-          '*:jar args:_files'
-        ;;
-      test)
-        _arguments -s \
-          '-nc[Skip mvn clean (incremental test run)]' \
-          '--no-clean[Skip mvn clean (incremental test run)]' \
-          '--clean[Force mvn clean before test (default)]' \
-          '-h[Show help]' \
-          '--help[Show help]'
-        ;;
-      install)
-        _arguments -s \
-          '-st[Disable test execution]' \
-          '--skip-tests[Disable test execution]' \
-          '-nc[Skip mvn clean (incremental install)]' \
-          '--no-clean[Skip mvn clean (incremental install)]' \
-          '--clean[Force mvn clean before install]' \
-          '-t[Jar directory (default: target/)]:directory:_files -/' \
-          '--target-dir[Jar directory (default: target/)]:directory:_files -/' \
-          '-h[Show help]' \
-          '--help[Show help]' \
-          '-o[Output directory]:directory:_files -/' \
-          '--out[Output directory]:directory:_files -/' \
-          '--tar[Create .tar archive]' \
-          '--tar-gz[Create .tar.gz archive]' \
-          '--zip[Create .zip archive]' \
-          '--rar[Create .rar archive]'
-        ;;
-      build-group)
-        _arguments -s \
-          '-st[Disable test execution]' \
-          '--skip-tests[Disable test execution]' \
-          '-nc[Skip mvn clean (incremental build)]' \
-          '--no-clean[Skip mvn clean (incremental build)]' \
-          '--clean[Force mvn clean before each project build]' \
-          '-j[Parallel jobs]:jobs' \
-          '--jobs[Parallel jobs]:jobs' \
+          '-g[Run on every Maven project under given dirs]' \
+          '--group[Run on every Maven project under given dirs]' \
+          '-j[Parallel group jobs]:jobs' \
+          '--jobs[Parallel group jobs]:jobs' \
           '-t[Jar directory (default: target/)]:directory:_files -/' \
           '--target-dir[Jar directory (default: target/)]:directory:_files -/' \
           '-h[Show help]' \
@@ -84,7 +26,31 @@ case $state in
           '--tar-gz[Create .tar.gz archive]' \
           '--zip[Create .zip archive]' \
           '--rar[Create .rar archive]' \
-          '*:projects directory:_files -/'
+          '*:group directory:_files -/'
+        ;;
+      run)
+        _arguments -s \
+          '-st[Disable test execution]' \
+          '--skip-tests[Disable test execution]' \
+          '-g[Run on every Maven project under given dirs]' \
+          '--group[Run on every Maven project under given dirs]' \
+          '-j[Parallel group jobs]:jobs' \
+          '--jobs[Parallel group jobs]:jobs' \
+          '-t[Jar directory (default: target/)]:directory:_files -/' \
+          '--target-dir[Jar directory (default: target/)]:directory:_files -/' \
+          '-h[Show help]' \
+          '--help[Show help]' \
+          '*:args:_files'
+        ;;
+      test)
+        _arguments -s \
+          '-g[Run on every Maven project under given dirs]' \
+          '--group[Run on every Maven project under given dirs]' \
+          '-j[Parallel group jobs]:jobs' \
+          '--jobs[Parallel group jobs]:jobs' \
+          '-h[Show help]' \
+          '--help[Show help]' \
+          '*:group directory:_files -/'
         ;;
     esac
     ;;

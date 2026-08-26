@@ -4,7 +4,7 @@ _btx_completion() {
   cur=${COMP_WORDS[COMP_CWORD]}
   prev=${COMP_WORDS[COMP_CWORD-1]}
   cmd=${COMP_WORDS[1]}
-  cmds="build run test install build-group"
+  cmds="build run test install"
   top_opts="-h --help"
 
   if [ $COMP_CWORD -eq 1 ]; then
@@ -18,32 +18,26 @@ _btx_completion() {
   fi
 
   case "$cmd" in
-    build)
-      opts="-st --skip-tests -nc --no-clean --clean -t --target-dir -o --out --tar --tar-gz --zip --rar -h --help"
+    build|install)
+      opts="-st --skip-tests -g --group -j --jobs -t --target-dir -o --out --tar --tar-gz --zip --rar -h --help"
+      if [ "${cur#-}" = "$cur" ]; then
+        COMPREPLY=( $(compgen -d -- "$cur") $(compgen -W "$opts" -- "$cur") )
+        return 0
+      fi
       COMPREPLY=( $(compgen -W "$opts" -- "$cur") )
       return 0
       ;;
     run)
-      opts="-st --skip-tests -nc --no-clean --clean -t --target-dir -h --help"
+      opts="-st --skip-tests -g --group -j --jobs -t --target-dir -h --help"
+      if [ "${cur#-}" = "$cur" ]; then
+        COMPREPLY=( $(compgen -d -- "$cur") $(compgen -W "$opts" -- "$cur") )
+        return 0
+      fi
       COMPREPLY=( $(compgen -W "$opts" -- "$cur") )
       return 0
       ;;
     test)
-      opts="-nc --no-clean --clean -h --help"
-      COMPREPLY=( $(compgen -W "$opts" -- "$cur") )
-      return 0
-      ;;
-    install)
-      opts="-st --skip-tests -nc --no-clean --clean -t --target-dir -o --out --tar --tar-gz --zip --rar -h --help"
-      COMPREPLY=( $(compgen -W "$opts" -- "$cur") )
-      return 0
-      ;;
-    build-group)
-      opts="-st --skip-tests -nc --no-clean --clean -j --jobs -t --target-dir -o --out --tar --tar-gz --zip --rar -h --help"
-      if [ "$prev" = "-o" ] || [ "$prev" = "--out" ] || [ "$prev" = "-t" ] || [ "$prev" = "--target-dir" ]; then
-        COMPREPLY=( $(compgen -d -- "$cur") )
-        return 0
-      fi
+      opts="-g --group -j --jobs -h --help"
       if [ "${cur#-}" = "$cur" ]; then
         COMPREPLY=( $(compgen -d -- "$cur") $(compgen -W "$opts" -- "$cur") )
         return 0

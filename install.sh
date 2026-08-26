@@ -25,16 +25,18 @@ case "$os" in
   *) die "unsupported OS: $os" ;;
 esac
 
+need_cmd() {
+  command -v "$1" >/dev/null 2>&1
+}
+
+need_cmd bash || die "bash is required (btx runs under bash via #!/usr/bin/env bash)"
+
 BTX_BASE_URL=https://raw.githubusercontent.com/ErfanDavoodiNasr/btx/master
 INSTALL_DIR=${BTX_INSTALL_DIR:-$HOME/.local/bin}
 action="install"
 if [ -f "$INSTALL_DIR/btx" ]; then
   action="update"
 fi
-
-need_cmd() {
-  command -v "$1" >/dev/null 2>&1
-}
 
 can_prompt_user() {
   [ -n "${CI:-}" ] && return 1
@@ -177,7 +179,7 @@ else
 fi
 
 progress 25 "Creating temporary workspace"
-tmp_dir=$(mktemp -d)
+tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/btx-install.XXXXXX") || die "mktemp failed"
 cleanup() {
   rm -rf "$tmp_dir"
 }
@@ -187,6 +189,13 @@ progress 40 "Downloading script"
 fetch "$BTX_BASE_URL/btx" "$tmp_dir/btx"
 fetch "$BTX_BASE_URL/_btx" "$tmp_dir/_btx"
 fetch "$BTX_BASE_URL/btx-completion.bash" "$tmp_dir/btx-completion.bash"
+
+# Guard against GitHub HTML error pages / empty downloads
+if ! head -n 1 "$tmp_dir/btx" | grep -q '^#!.*bash'; then
+  die "downloaded btx looks invalid (expected bash shebang)"
+fi
+[ -s "$tmp_dir/_btx" ] || die "downloaded _btx is empty"
+[ -s "$tmp_dir/btx-completion.bash" ] || die "downloaded btx-completion.bash is empty"
 
 progress 70 "Installing btx"
 mkdir -p "$INSTALL_DIR"
@@ -213,7 +222,8 @@ case "$shell_name" in
     cp "$tmp_dir/_btx" "$zsh_dir/_btx"
     ;;
   *)
-    progress 80 "Skipping completion install (shell not detected)"
+    # Unknown/other login shells (fish, dash, ksh, …): PATH via ~/.profile only
+    progress 80 "Skipping completion install (shell: ${shell_name:-unknown})"
     ;;
 esac
 
