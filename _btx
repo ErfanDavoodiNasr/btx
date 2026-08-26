@@ -2,7 +2,7 @@
 
 _arguments -s -C \
   '(-h --help)'{-h,--help}'[Show help]' \
-  '1:command:(build run test install)' \
+  '1:command:(build run test install clean)' \
   '*::arg:->args'
 
 case $state in
@@ -42,7 +42,7 @@ case $state in
           '--help[Show help]' \
           '*:args:_files'
         ;;
-      test)
+      test|clean)
         _arguments -s \
           '-g[Run on every Maven project under given dirs]' \
           '--group[Run on every Maven project under given dirs]' \

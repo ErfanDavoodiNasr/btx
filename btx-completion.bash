@@ -4,7 +4,7 @@ _btx_completion() {
   cur=${COMP_WORDS[COMP_CWORD]}
   prev=${COMP_WORDS[COMP_CWORD-1]}
   cmd=${COMP_WORDS[1]}
-  cmds="build run test install"
+  cmds="build run test install clean"
   top_opts="-h --help"
 
   if [ $COMP_CWORD -eq 1 ]; then
@@ -36,7 +36,7 @@ _btx_completion() {
       COMPREPLY=( $(compgen -W "$opts" -- "$cur") )
       return 0
       ;;
-    test)
+    test|clean)
       opts="-g --group -j --jobs -h --help"
       if [ "${cur#-}" = "$cur" ]; then
         COMPREPLY=( $(compgen -d -- "$cur") $(compgen -W "$opts" -- "$cur") )

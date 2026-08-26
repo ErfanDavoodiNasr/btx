@@ -15,9 +15,10 @@ Commands:
   run          Build the project, then run the primary JAR (forwards args)
   test         Execute the project's test phase only
   install      Build the project and install artifacts to the local repository
+  clean        Remove build output (mvn clean); frees target/ disk space
 
 Options:
-  -st, --skip-tests  Disable test execution (build, run, install; not valid for test)
+  -st, --skip-tests  Disable test execution (build, run, install; not valid for test/clean)
   -g, --group        Run the command on every Maven project under the given dirs
                      (dirs are the positional args; default: current directory)
   -t, --target-dir <dir> Look for built JARs in <dir> (default: target/)
@@ -26,7 +27,7 @@ Options:
   --tar-gz           Archive the JAR as .tar.gz (into the JAR directory unless -o is set)
   --zip              Archive the JAR as .zip (into the JAR directory unless -o is set)
   --rar              Archive the JAR as .rar (into the JAR directory unless -o is set)
-  -j, --jobs <n>     Parallel group jobs (requires -g/--group; implies --skip-tests except for test)
+  -j, --jobs <n>     Parallel group jobs (requires -g/--group; implies --skip-tests except for test/clean)
   -h, --help   Show this help and exit
   --           End of options; pass remaining args to the command
 
@@ -284,6 +285,10 @@ run_maven_goal() {
   local mvn_cmd
   mvn_cmd=$(resolve_maven_cmd)
   require_cmd "$mvn_cmd"
+  if [ "$goal" = "clean" ]; then
+    "$mvn_cmd" clean
+    return
+  fi
   # Always clean so every command starts from a fresh target/
   if [ "$skip_tests" -eq 1 ]; then
     "$mvn_cmd" clean "$goal" -DskipTests
@@ -538,6 +543,11 @@ cmd_install() {
   fi
 }
 
+cmd_clean() {
+  require_pom
+  run_maven_goal clean
+}
+
 run_project() {
   local action=$1
   local proj_dir=$2
@@ -560,6 +570,9 @@ run_project() {
         ;;
       test)
         run_maven_goal test || exit 1
+        ;;
+      clean)
+        run_maven_goal clean || exit 1
         ;;
       run)
         # Group run does not forward JAR args (positional args are group dirs)
@@ -698,8 +711,8 @@ cmd_group() {
   group_path_error_reasons=()
   group_projects=()
 
-  # Parallel jobs imply skip-tests except for the test command itself
-  if [ "$jobs_limit" -gt 1 ] && [ "$action" != "test" ]; then
+  # Parallel jobs imply skip-tests except for test/clean (no tests involved)
+  if [ "$jobs_limit" -gt 1 ] && [ "$action" != "test" ] && [ "$action" != "clean" ]; then
     skip_tests=1
   fi
 
@@ -752,13 +765,13 @@ main() {
         require_tools "$cmd"
         cmd_group "$cmd"
         ;;
-      test)
-        [ "$skip_tests" -eq 0 ] || die "-st/--skip-tests is not valid for test"
-        [ "$jar_dir_set" -eq 0 ] || die "-t/--target-dir is not valid for test"
+      test|clean)
+        [ "$skip_tests" -eq 0 ] || die "-st/--skip-tests is not valid for $cmd"
+        [ "$jar_dir_set" -eq 0 ] || die "-t/--target-dir is not valid for $cmd"
         [ -z "$out_dir" ] || die "-o/--out is only supported for build and install"
         [ -z "$archive_format" ] || die "archive options are only supported for build and install"
         require_tools "$cmd"
-        cmd_group test
+        cmd_group "$cmd"
         ;;
       run)
         [ -z "$out_dir" ] || die "-o/--out is only supported for build and install"
@@ -789,14 +802,18 @@ main() {
         cmd_run
       fi
       ;;
-    test)
-      [ "$skip_tests" -eq 0 ] || die "-st/--skip-tests is not valid for test"
-      [ "$jar_dir_set" -eq 0 ] || die "-t/--target-dir is not valid for test"
+    test|clean)
+      [ "$skip_tests" -eq 0 ] || die "-st/--skip-tests is not valid for $cmd"
+      [ "$jar_dir_set" -eq 0 ] || die "-t/--target-dir is not valid for $cmd"
       [ -z "$out_dir" ] || die "-o/--out is only supported for build and install"
       [ -z "$archive_format" ] || die "archive options are only supported for build and install"
-      [ "$arg_count" -eq 0 ] || die "unexpected arguments for test"
+      [ "$arg_count" -eq 0 ] || die "unexpected arguments for $cmd"
       require_tools "$cmd"
-      cmd_test
+      if [ "$cmd" = "test" ]; then
+        cmd_test
+      else
+        cmd_clean
+      fi
       ;;
     install)
       [ "$arg_count" -eq 0 ] || die "unexpected arguments for install"

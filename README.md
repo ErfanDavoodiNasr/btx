@@ -115,20 +115,21 @@ Run `btx -h` or `btx --help` for the same summary when you forget the supported 
 | `run`     | `mvn clean package` then `java -jar <artifact>`; extra args are forwarded to the JAR. |
 | `test`    | `mvn clean test`; useful when you only want the verification phase.                   |
 | `install` | `mvn clean install`; installs artifacts into your local Maven repository.             |
+| `clean`   | `mvn clean`; removes `target/` (and other build output) to free disk space.           |
 
 ### Options
 
 | Option                     | Description                                                                                                                                                                                                                                                       |
 |----------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `-st`, `--skip-tests`      | Skip tests for `build`, `run`, and `install` (not valid for `test`).                                                                                                                                                                                              |
-| `-g`, `--group`            | Run the command on every Maven project under the given directories (positional args; default: current directory). Works with `build`, `run`, `test`, and `install`.                                                                                               |
+| `-st`, `--skip-tests`      | Skip tests for `build`, `run`, and `install` (not valid for `test` or `clean`).                                                                                                                                                                                   |
+| `-g`, `--group`            | Run the command on every Maven project under the given directories (positional args; default: current directory). Works with `build`, `run`, `test`, `install`, and `clean`.                                                                                      |
 | `-t`, `--target-dir <dir>` | Look for built JARs in `<dir>` (default: `target/`).                                                                                                                                                                                                              |
 | `-o`, `--out <dir>`        | Move the built JAR (first non-test, non-sources artifact found in `target/` or the directory set with `--target-dir`) into `<dir>`, overwriting any existing file with the same name; fails if only auxiliary artifacts exist; directories are created as needed. |
 | `--tar`                    | Produce a `.tar` archive; stored in the JAR directory (default `target/`) unless `--out` is provided (the JAR stays where it was built).                                                                                                                          |
 | `--tar-gz`                 | Produce a `.tar.gz` archive; stored in the JAR directory (default `target/`) unless `--out` is provided (the JAR stays where it was built).                                                                                                                       |
 | `--zip`                    | Produce a `.zip` archive; stored in the JAR directory (default `target/`) unless `--out` is provided (the JAR stays where it was built).                                                                                                                          |
 | `--rar`                    | Produce a `.rar` archive; stored in the JAR directory (default `target/`) unless `--out` is provided (the JAR stays where it was built).                                                                                                                          |
-| `-j`, `--jobs <n>`         | Run group mode in parallel with up to `<n>` jobs (requires `-g`; implies `--skip-tests` except for `test`).                                                                                                                                                       |
+| `-j`, `--jobs <n>`         | Run group mode in parallel with up to `<n>` jobs (requires `-g`; implies `--skip-tests` except for `test`/`clean`).                                                                                                                                               |
 | `-h`, `--help`             | Show help text and exit.                                                                                                                                                                                                                                          |
 | `--`                       | Marks the end of option parsing; any following arguments are passed directly to the command's argument list.                                                                                                                                                      |
 
@@ -140,7 +141,7 @@ Run `btx -h` or `btx --help` for the same summary when you forget the supported 
   mode (`-g`), positional args are directory roots — JAR args are not forwarded.
 - `-g` / `--group` reuses the chosen command for every directory containing a `pom.xml` that `find` discovers; in
   multi-module roots this may skip the reactor order, so prefer `btx build` from the root for multi-module coordination.
-- `--jobs` requires `-g` and automatically skips tests (except when the command is `test`).
+- `--jobs` requires `-g` and automatically skips tests (except when the command is `test` or `clean`).
 - `--tar`, `--tar-gz`, `--zip`, and `--rar` only work when the build outputs a JAR in `target/` (or the directory set
   with `--target-dir`); `pom` packaging or artifact-less modules will simply fail to produce a file.
 - `--tar` creates `<artifact-name>.tar`, `--tar-gz` creates `<artifact-name>.tar.gz`, `--zip` creates
@@ -228,6 +229,12 @@ Restart or reload your shell for completion scripts to take effect.
 
   ```sh
   btx test -g ./services
+  ```
+
+- Wipe build output for every project under `./services` (frees disk space):
+
+  ```sh
+  btx clean -g ./services
   ```
 
 - Install every project under `./libs` with 4 parallel jobs:
