@@ -7,3 +7,8 @@
 
 # OS
 .DS_Store
+
+# Build / test output
+**/target/
+*.class
+.btx-*-argv

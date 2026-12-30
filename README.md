@@ -1,6 +1,6 @@
 # btx (Build Tool Extended)
 
-A lightweight wrapper around Maven CLIs to simplify building, running, testing, and installing single-project or
+A lightweight Bash wrapper around Maven CLIs to simplify building, running, testing, and installing single-project or
 multi-directory collections of Java artifacts.
 
 ## Why use `btx`?
@@ -52,16 +52,31 @@ BTX_MVN=./mvnw btx build
 curl -fsSL https://raw.githubusercontent.com/ErfanDavoodiNasr/btx/master/install.sh | bash
 ```
 
+Pin a release tag for reproducibility (recommended over mutable `master`):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ErfanDavoodiNasr/btx/master/install.sh | BTX_VERSION=v1.1.0 bash
+```
+
 What this script does:
 
 - Detects the OS (macOS or Linux).
 - Uses curl or wget to download installer files.
-- Downloads `btx`, `_btx`, and `btx-completion.bash` from GitHub.
-- Installs `btx` into `~/.local/bin` (or `BTX_INSTALL_DIR`).
-- Updates your shell rc file to include the install dir on `PATH`.
-- Enables bash and zsh completion.
+- Downloads `btx`, `_btx`, and `btx-completion.bash` from a GitHub ref (latest release tag when discoverable, else `master`; override with `BTX_VERSION` / `BTX_REF`).
+- Installs `btx` into `~/.local/bin` (or `BTX_INSTALL_DIR`) via an atomic-ish replace (`btx.new.$$` → `btx`).
+- Updates your shell rc file inside a managed `# >>> btx >>>` … `# <<< btx <<<` block (idempotent; safe to re-run).
+- Enables bash and zsh completion for the active login shell.
+- Does **not** auto-exec a new shell unless you set `BTX_RESTART_SHELL=1`.
 
-When run interactively, the installer launches a new shell so PATH and completion changes take effect right away.
+Uninstall:
+
+```sh
+btx uninstall
+# or
+curl -fsSL …/install.sh | bash -s -- --uninstall
+```
+
+Supply-chain note: `curl | bash` trusts GitHub HTTPS. Pinning a tag improves reproducibility. Fetching a checksum from the same mutable origin is not an independent trust anchor.
 
 ### Manual installation (from this repo)
 
@@ -95,9 +110,9 @@ When run interactively, the installer launches a new shell so PATH and completio
    ```sh
    which btx
    btx -h
+   btx --version
+   btx doctor
    ```
-
-   The help summary should now print the command list and options (see below).
 
 ## Usage
 
@@ -109,45 +124,46 @@ Run `btx -h` or `btx --help` for the same summary when you forget the supported 
 
 ### Commands
 
-| Command   | Description                                                                           |
-|-----------|---------------------------------------------------------------------------------------|
-| `build`   | `mvn clean package`; packages the main artifact after running tests (unless `-st`).   |
-| `run`     | `mvn clean package` then `java -jar <artifact>`; extra args are forwarded to the JAR. |
-| `test`    | `mvn clean test`; useful when you only want the verification phase.                   |
-| `install` | `mvn clean install`; installs artifacts into your local Maven repository.             |
-| `clean`   | `mvn clean`; removes `target/` (and other build output) to free disk space.           |
+| Command     | Description |
+|-------------|-------------|
+| `build`     | `mvn clean package`; packages the main artifact after running tests (unless `-st`). |
+| `run`       | Run the application. By default btx packages and runs an executable JAR; Spring Boot with no app args uses `spring-boot:run` when there is one main class. Use `--main` to select a Java source file. |
+| `test`      | `mvn clean test`; useful when you only want the verification phase. |
+| `install`   | `mvn clean install`; installs artifacts into your local Maven repository. |
+| `clean`     | `mvn clean`; removes `target/` (and other build output) to free disk space. |
+| `doctor`    | Print btx/Bash/OS and tool availability (Maven, Java, tar, zip, rar). |
+| `uninstall` | Remove a user-local install and managed shell rc blocks. |
 
 ### Options
 
-| Option                     | Description                                                                                                                                                                                                                                                       |
-|----------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `-st`, `--skip-tests`      | Skip tests for `build`, `run`, and `install` (not valid for `test` or `clean`).                                                                                                                                                                                   |
-| `-g`, `--group`            | Run the command on every Maven project under the given directories (positional args; default: current directory). Works with `build`, `run`, `test`, `install`, and `clean`.                                                                                      |
-| `-t`, `--target-dir <dir>` | Look for built JARs in `<dir>` (default: `target/`).                                                                                                                                                                                                              |
-| `-o`, `--out <dir>`        | Move the built JAR (first non-test, non-sources artifact found in `target/` or the directory set with `--target-dir`) into `<dir>`, overwriting any existing file with the same name; fails if only auxiliary artifacts exist; directories are created as needed. |
-| `--tar`                    | Produce a `.tar` archive; stored in the JAR directory (default `target/`) unless `--out` is provided (the JAR stays where it was built).                                                                                                                          |
-| `--tar-gz`                 | Produce a `.tar.gz` archive; stored in the JAR directory (default `target/`) unless `--out` is provided (the JAR stays where it was built).                                                                                                                       |
-| `--zip`                    | Produce a `.zip` archive; stored in the JAR directory (default `target/`) unless `--out` is provided (the JAR stays where it was built).                                                                                                                          |
-| `--rar`                    | Produce a `.rar` archive; stored in the JAR directory (default `target/`) unless `--out` is provided (the JAR stays where it was built).                                                                                                                          |
-| `-j`, `--jobs <n>`         | Run group mode in parallel with up to `<n>` jobs (requires `-g`; implies `--skip-tests` except for `test`/`clean`).                                                                                                                                               |
-| `-h`, `--help`             | Show help text and exit.                                                                                                                                                                                                                                          |
-| `--`                       | Marks the end of option parsing; any following arguments are passed directly to the command's argument list.                                                                                                                                                      |
+| Option                     | Description |
+|----------------------------|-------------|
+| `-st`, `--skip-tests`      | Skip tests for `build`, `run`, and `install` via `-DskipTests` (tests still compile; not valid for `test` or `clean`). |
+| `-g`, `--group`            | Run the command on every Maven project under the given directories (positional args; default: current directory). Works with `build`, `run`, `test`, `install`, and `clean`. Duplicate physical projects (overlapping roots/symlinks) are deduplicated. |
+| `-t`, `--target-dir <dir>` | Look for built JARs in `<dir>` (default: `target/`). |
+| `--main <file.java>`       | Run the Java main class declared by this source file. btx finds the nearest `pom.xml`, builds that project, and launches the selected class with Maven runtime dependencies. |
+| `-o`, `--out <dir>`        | Move the built JAR into `<dir>`. Single-project mode overwrites same-named files. **Group mode refuses collisions** (same basename from two projects). Fails if only auxiliary artifacts exist or if multiple primary JARs are ambiguous. |
+| `--tar`                    | Produce a `.tar` archive; stored in the JAR directory (default `target/`) unless `--out` is provided (the JAR stays where it was built). |
+| `--tar-gz`                 | Produce a `.tar.gz` archive; stored in the JAR directory (default `target/`) unless `--out` is provided. |
+| `--zip`                    | Produce a `.zip` archive; stored in the JAR directory (default `target/`) unless `--out` is provided. |
+| `--rar`                    | Produce a `.rar` archive; stored in the JAR directory (default `target/`) unless `--out` is provided. |
+| `-j`, `--jobs <n>`         | Run group mode in parallel with up to `<n>` jobs (requires `-g`; implies `--skip-tests` except for `test`/`clean`). |
+| `-h`, `--help`             | Show help text and exit. |
+| `-V`, `--version`          | Show btx version and exit. |
+| `--`                       | Marks the end of option parsing; any following arguments are passed directly to the command's argument list. |
 
 ### Behavior notes
 
-- Every Maven invocation starts with `clean` (`mvn clean …`). There is no `--no-clean` mode.
-- Commands that target a single project require a `pom.xml` in the current directory.
-- `run` passes any trailing arguments to the `java -jar` invocation (use `--` when your args start with `-`). In group
-  mode (`-g`), positional args are directory roots — JAR args are not forwarded.
-- `-g` / `--group` reuses the chosen command for every directory containing a `pom.xml` that `find` discovers; in
-  multi-module roots this may skip the reactor order, so prefer `btx build` from the root for multi-module coordination.
-- `--jobs` requires `-g` and automatically skips tests (except when the command is `test` or `clean`).
-- `--tar`, `--tar-gz`, `--zip`, and `--rar` only work when the build outputs a JAR in `target/` (or the directory set
-  with `--target-dir`); `pom` packaging or artifact-less modules will simply fail to produce a file.
-- `--tar` creates `<artifact-name>.tar`, `--tar-gz` creates `<artifact-name>.tar.gz`, `--zip` creates
-  `<artifact-name>.zip`, and `--rar` creates `<artifact-name>.rar` using the JAR basename (includes the version).
-- With `--out` and an archive option together, the archive is written into `<dir>`; without `--out`, it stays in the
-  JAR directory (default `target/`).
+- Build, test, install, and normal run invocations start with `clean` (`mvn clean …`). Runtime dependency lookup for `run --main` uses a separate Maven goal. There is no `--no-clean` mode.
+- Commands that target a single project require a `pom.xml` in the current directory. `run --main` finds the nearest `pom.xml` above the supplied Java file and builds that reactor module with its dependencies when applicable.
+- `run` passes trailing arguments to the launched application (use `--` when your args start with `-`). In group mode (`-g`), positional args are directory roots — application args are not forwarded.
+- `run --main src/main/java/com/example/App.java` selects that source's package and class name, then runs the compiled class with the project's runtime dependencies. This works when several Java files define a `main()` method.
+- Spring Boot is detected via `<artifactId>spring-boot-maven-plugin</artifactId>` or `<artifactId>spring-boot-starter-parent</artifactId>` (comments alone do not count).
+- `-g` / `--group` reuses the chosen command for every directory containing a `pom.xml` that `find` discovers (`target/` and `.git/` pruned). In multi-module roots this does **not** preserve Maven reactor order — prefer `btx build` from the reactor root for coordinated builds.
+- `--jobs` requires `-g` and automatically skips tests (except when the command is `test` or `clean`). Interrupted group runs attempt to stop tracked jobs (`SIGINT`/`SIGTERM`).
+- Artifact selection ignores `*-sources`, `*-javadoc`, `*-tests`, `*-test`, `*-original`, and `*-plain` JARs. If more than one primary candidate remains, btx fails instead of guessing.
+- `--tar` / `--tar-gz` / `--zip` / `--rar` only work when a primary JAR exists in `target/` (or `--target-dir`).
+- With `--out` and an archive option together, the archive is written into `<dir>`; without `--out`, it stays in the JAR directory.
 
 ## Auto-completion (optional but helpful)
 
@@ -250,6 +266,12 @@ Restart or reload your shell for completion scripts to take effect.
   btx run -st
   ```
 
+- Select a Java entry point in a project with several application classes:
+
+  ```sh
+  btx run --main src/main/java/com/example/Main.java -st -- --profile=dev
+  ```
+
 - Pass arguments to the JAR (use `--` before flags):
 
   ```sh
@@ -259,7 +281,7 @@ Restart or reload your shell for completion scripts to take effect.
 - Handle directory names that start with `-` by stopping option parsing:
 
   ```sh
-  btx build -g -- ./-legacy ./-experimental --out ./release --tar-gz
+  btx build -g -st -- ./-legacy ./-experimental --out ./release --tar-gz
   ```
 
 - Build a multi-module reactor root once instead of scanning every module:
@@ -286,3 +308,18 @@ Restart or reload your shell for completion scripts to take effect.
   ```sh
   btx build --out ./release --rar
   ```
+
+- Diagnose the local toolchain:
+
+  ```sh
+  btx doctor
+  ```
+
+## Development / tests
+
+```sh
+bash tests/run.sh          # hermetic suite (fake mvn/java/tar/zip/rar)
+bash tests/run.sh parallel # run one case by name filter
+```
+
+CI runs ShellCheck, hermetic tests on Ubuntu + macOS, Bash 3.2 via `bash:3.2`, and a real Maven fixture build.

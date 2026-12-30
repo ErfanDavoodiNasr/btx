@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
+# btx — lightweight Bash wrapper around Maven/Java tooling.
+# Requires Bash 3.2+ (macOS system Bash compatible).
 set -euo pipefail
+
+BTX_VERSION="1.1.0"
 
 die() {
   printf 'btx: %s\n' "$*" >&2
@@ -16,23 +20,32 @@ Commands:
   test         Execute the project's test phase only
   install      Build the project and install artifacts to the local repository
   clean        Remove build output (mvn clean); frees target/ disk space
+  doctor       Report tool versions and availability (safe diagnostics)
+  uninstall    Remove a user-local btx install and managed shell rc blocks
 
 Options:
   -st, --skip-tests  Disable test execution (build, run, install; not valid for test/clean)
   -g, --group        Run the command on every Maven project under the given dirs
                      (dirs are the positional args; default: current directory)
   -t, --target-dir <dir> Look for built JARs in <dir> (default: target/)
+  --main <file.java> Run this Java entry point (project inferred from nearest pom.xml)
   -o, --out <dir>    Move the built JAR into <dir> when a JAR is produced
   --tar              Archive the JAR as .tar (into the JAR directory unless -o is set)
   --tar-gz           Archive the JAR as .tar.gz (into the JAR directory unless -o is set)
   --zip              Archive the JAR as .zip (into the JAR directory unless -o is set)
   --rar              Archive the JAR as .rar (into the JAR directory unless -o is set)
   -j, --jobs <n>     Parallel group jobs (requires -g/--group; implies --skip-tests except for test/clean)
-  -h, --help   Show this help and exit
-  --           End of options; pass remaining args to the command
+  -h, --help         Show this help and exit
+  -V, --version      Show btx version and exit
+  --                 End of options; pass remaining args to the command
 
 Notes:
   Every Maven invocation starts with clean (mvn clean …).
+  Group mode refuses to overwrite colliding artifact basenames under --out.
+  Spring Boot projects use spring-boot:run when no app args are given; with
+  args, btx packages then runs java -jar so argument boundaries are preserved.
+  If a Spring Boot project has multiple main() classes, btx packages and runs
+  its executable JAR. Use --main to select a specific Java source file.
 USAGE
   exit "${1:-1}"
 }
@@ -43,6 +56,12 @@ TAR_CMD=${BTX_TAR:-tar}
 ZIP_CMD=${BTX_ZIP:-zip}
 RAR_CMD=${BTX_RAR:-rar}
 no_clobber=0
+
+# Parallel group job tracking (also used by signal handler)
+group_pids=()
+group_pid_projects=()
+group_active=0
+group_interrupt_status=0
 
 tool_install_hint() {
   local name=$1
@@ -104,6 +123,7 @@ tool_install_hint() {
 die_missing_tool() {
   local tool=$1
   local hint_name=${2:-}
+  local hint=
 
   printf 'btx: missing required tool: %s\n' "$tool" >&2
   if [ -n "$hint_name" ]; then
@@ -194,6 +214,8 @@ parse_args() {
   archive_format=
   jobs_limit=1
   group_mode=0
+  main_source=
+  maven_project_args=()
   args=()
 
   while [ $# -gt 0 ]; do
@@ -209,6 +231,11 @@ parse_args() {
         [ $# -gt 0 ] || die "missing argument for -t/--target-dir"
         jar_dir=$1
         jar_dir_set=1
+        ;;
+      --main)
+        shift
+        [ $# -gt 0 ] || die "missing argument for --main"
+        main_source=$1
         ;;
       -o|--out)
         shift
@@ -240,6 +267,10 @@ parse_args() {
         ;;
       -h|--help)
         usage 0
+        ;;
+      -V|--version)
+        printf 'btx %s\n' "$BTX_VERSION"
+        exit 0
         ;;
       --)
         shift
@@ -283,6 +314,7 @@ resolve_out_dir() {
 run_maven_goal() {
   local goal=$1
   local mvn_cmd
+  local -a mvn_args
   mvn_cmd=$(resolve_maven_cmd)
   require_cmd "$mvn_cmd"
   if [ "$goal" = "clean" ]; then
@@ -290,22 +322,116 @@ run_maven_goal() {
     return
   fi
   # Always clean so every command starts from a fresh target/
+  mvn_args=(clean "$goal")
   if [ "$skip_tests" -eq 1 ]; then
-    "$mvn_cmd" clean "$goal" -DskipTests
+    mvn_args+=(-DskipTests)
+  fi
+  if [ "$goal" = "package" ] && [ -n "${main_class:-}" ]; then
+    # Spring Boot's repackage goal uses start-class to select its launch class.
+    mvn_args+=("-Dstart-class=$main_class")
+    mvn_args+=(dependency:build-classpath "-Dmdep.outputFile=$classpath_file")
+  fi
+  if [ "${#maven_project_args[@]}" -gt 0 ]; then
+    "$mvn_cmd" "${maven_project_args[@]}" "${mvn_args[@]}"
   else
-    "$mvn_cmd" clean "$goal"
+    "$mvn_cmd" "${mvn_args[@]}"
   fi
 }
 
+# Match plugin/parent artifactId text, not comments/properties that merely mention Spring Boot.
 uses_spring_boot() {
-  grep -Eq 'spring-boot-maven-plugin|spring-boot-starter-parent' pom.xml 2>/dev/null
+  grep -Eq '<artifactId>[[:space:]]*spring-boot-(maven-plugin|starter-parent)[[:space:]]*</artifactId>' pom.xml 2>/dev/null
+}
+
+count_main_sources() {
+  local count
+  if [ ! -d src/main/java ]; then
+    printf '0\n'
+    return
+  fi
+  count=$(find src/main/java -type f -name '*.java' \
+    -exec grep -lE 'static[[:space:]]+void[[:space:]]+main[[:space:]]*\(' {} + 2>/dev/null \
+    | wc -l | tr -d '[:space:]')
+  printf '%s\n' "${count:-0}"
+}
+
+run_java_source() {
+  local source_path=$1
+  shift
+  local source_dir source_name package_name project_dir parent_dir reactor_root probe module_rel class_output_dir
+  local classpath_file dependency_classpath main_class
+  local classpath
+
+  case "$source_path" in
+    /*) ;;
+    *) source_path=$BASE_PWD/$source_path ;;
+  esac
+  [ -f "$source_path" ] || die "main Java source file not found: $source_path"
+  case "$source_path" in
+    *.java) ;;
+    *) die "--main must point to a .java source file: $source_path" ;;
+  esac
+
+  source_dir=$(cd -- "$(dirname "$source_path")" && pwd -P) || die "unable to read main source directory"
+  source_name=$(basename "$source_path" .java)
+  source_path=$source_dir/$(basename "$source_path")
+
+  package_name=$(sed -nE 's/^[[:space:]]*package[[:space:]]+([[:alnum:]_.]+)[[:space:]]*;.*/\1/p' "$source_path" | head -n 1)
+  if [ -n "$package_name" ]; then
+    main_class=$package_name.$source_name
+  else
+    main_class=$source_name
+  fi
+
+  project_dir=$source_dir
+  while [ ! -f "$project_dir/pom.xml" ]; do
+    parent_dir=$(dirname "$project_dir")
+    [ "$parent_dir" != "$project_dir" ] || die "no pom.xml found above main source: $source_path"
+    project_dir=$parent_dir
+  done
+  class_output_dir=$project_dir/target/classes
+
+  # When the selected module belongs to a Maven reactor, build its upstream
+  # reactor dependencies while still running only the selected module.
+  reactor_root=$project_dir
+  probe=$project_dir
+  while :; do
+    parent_dir=$(dirname "$probe")
+    [ "$parent_dir" != "$probe" ] || break
+    [ -f "$parent_dir/pom.xml" ] || break
+    if grep -Eq '<modules([[:space:]]|>)' "$parent_dir/pom.xml" 2>/dev/null; then
+      reactor_root=$parent_dir
+    fi
+    probe=$parent_dir
+  done
+
+  maven_project_args=()
+  if [ "$reactor_root" != "$project_dir" ]; then
+    module_rel=${project_dir#"$reactor_root"/}
+    maven_project_args=(-f "$reactor_root/pom.xml" -pl "$module_rel" -am)
+    project_dir=$reactor_root
+  fi
+
+  cd -- "$project_dir" || die "unable to enter Maven project: $project_dir"
+  require_pom
+  classpath_file=$(mktemp "${TMPDIR:-/tmp}/btx-classpath.XXXXXX") || die "mktemp failed"
+  if ! run_maven_goal package; then
+    rm -f "$classpath_file"
+    return 1
+  fi
+  dependency_classpath=$(cat "$classpath_file")
+  rm -f "$classpath_file"
+
+  classpath=$class_output_dir
+  if [ -n "$dependency_classpath" ]; then
+    classpath="$classpath:$dependency_classpath"
+  fi
+  "$JAVA_CMD" -cp "$classpath" "$main_class" "$@"
 }
 
 run_spring_boot() {
   local mvn_cmd
   local -a mvn_args
-  local joined_args
-  local -a run_args=("$@")
 
   mvn_cmd=$(resolve_maven_cmd)
   require_cmd "$mvn_cmd"
@@ -313,12 +439,31 @@ run_spring_boot() {
   if [ "$skip_tests" -eq 1 ]; then
     mvn_args+=(-DskipTests)
   fi
-  if [ "${#run_args[@]}" -gt 0 ]; then
-    joined_args=$(printf '%s ' "${run_args[@]}")
-    joined_args=${joined_args% }
-    mvn_args+=("-Dspring-boot.run.arguments=$joined_args")
-  fi
   "$mvn_cmd" "${mvn_args[@]}"
+}
+
+is_auxiliary_jar() {
+  case "$1" in
+    *-sources.jar|*-javadoc.jar|*-tests.jar|*-test.jar|*-original.jar|*-plain.jar)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+list_jars_in_dir() {
+  local jar_dir=$1
+  local jar
+  set -- "$jar_dir"/*.jar
+  if [ ! -e "$1" ]; then
+    return 0
+  fi
+  for jar in "$@"; do
+    [ -f "$jar" ] || continue
+    printf '  %s\n' "$(basename "$jar")"
+  done
 }
 
 find_jar() {
@@ -326,8 +471,7 @@ find_jar() {
   local prefer_runnable=${2:-0}
   local allow_missing=${3:-0}
   local -a candidates runnable preferred
-  local best best_base base
-  local best_len len
+  local jar manifest
   [ -d "$jar_dir" ] || {
     if [ "$allow_missing" -eq 1 ]; then
       return 1
@@ -346,21 +490,24 @@ find_jar() {
   candidates=()
   for jar in "$@"; do
     [ -f "$jar" ] || continue
-    case "$jar" in
-      *-sources.jar|*-javadoc.jar|*-tests.jar|*-test.jar|*-original.jar|*-plain.jar) ;;
-      *) candidates+=("$jar") ;;
-    esac
+    if is_auxiliary_jar "$jar"; then
+      continue
+    fi
+    candidates+=("$jar")
   done
 
   if [ "${#candidates[@]}" -eq 0 ]; then
-    die "no primary JAR found in $jar_dir (only auxiliary artifacts present)"
+    printf 'btx: no primary JAR found in %s (only auxiliary artifacts present):\n' "$jar_dir" >&2
+    list_jars_in_dir "$jar_dir" >&2
+    die "refusing to guess a primary artifact"
   fi
 
   if [ "$prefer_runnable" -eq 1 ]; then
     runnable=()
     if command -v unzip >/dev/null 2>&1; then
       for jar in "${candidates[@]}"; do
-        if unzip -p "$jar" META-INF/MANIFEST.MF 2>/dev/null | grep -Eq '^(Main-Class|Start-Class):'; then
+        manifest=$(unzip -p "$jar" META-INF/MANIFEST.MF 2>/dev/null || true)
+        if printf '%s\n' "$manifest" | grep -E '^(Main-Class|Start-Class):' >/dev/null; then
           runnable+=("$jar")
         fi
       done
@@ -392,26 +539,17 @@ find_jar() {
     fi
   fi
 
-  best=${candidates[0]}
-  best_base=$(basename "$best")
-  best_len=${#best_base}
-  for jar in "${candidates[@]}"; do
-    base=$(basename "$jar")
-    len=${#base}
-    if [ "$len" -lt "$best_len" ]; then
-      best=$jar
-      best_base=$base
-      best_len=$len
-      continue
-    fi
-    if [ "$len" -eq "$best_len" ] && [ "$base" \< "$best_base" ]; then
-      best=$jar
-      best_base=$base
-      best_len=$len
-    fi
-  done
+  if [ "${#candidates[@]}" -eq 1 ]; then
+    printf '%s\n' "${candidates[0]}"
+    return
+  fi
 
-  printf '%s\n' "$best"
+  # Ambiguous: do not depend on filesystem order or silent heuristics.
+  printf 'btx: multiple primary JAR candidates in %s:\n' "$jar_dir" >&2
+  for jar in "${candidates[@]}"; do
+    printf '  %s\n' "$(basename "$jar")" >&2
+  done
+  die "refusing to choose an arbitrary artifact; remove extras, set a unique name, or use --target-dir"
 }
 
 package_jar() {
@@ -431,39 +569,39 @@ package_jar() {
     tar)
       archive="${archive_base}.tar"
       dest_path="$dest_dir/$archive"
-      if [ "$no_clobber" -eq 1 ] && [ -n "$out_dir_abs" ] && [ "$dest_dir" = "$out_dir_abs" ] && [ -e "$dest_path" ]; then
-        die "artifact already exists in output directory: $dest_path"
+      if [ "$no_clobber" -eq 1 ] && [ -e "$dest_path" ]; then
+        die "artifact already exists (refusing overwrite): $dest_path"
       fi
       rm -f "$dest_path"
-      "$TAR_CMD" -cf "$dest_path" -C "$jar_dir" "$jar_name"
+      "$TAR_CMD" -cf "$dest_path" -C "$jar_dir" -- "$jar_name"
       ;;
     tar-gz)
       archive="${archive_base}.tar.gz"
       dest_path="$dest_dir/$archive"
-      if [ "$no_clobber" -eq 1 ] && [ -n "$out_dir_abs" ] && [ "$dest_dir" = "$out_dir_abs" ] && [ -e "$dest_path" ]; then
-        die "artifact already exists in output directory: $dest_path"
+      if [ "$no_clobber" -eq 1 ] && [ -e "$dest_path" ]; then
+        die "artifact already exists (refusing overwrite): $dest_path"
       fi
       rm -f "$dest_path"
-      "$TAR_CMD" -czf "$dest_path" -C "$jar_dir" "$jar_name"
+      "$TAR_CMD" -czf "$dest_path" -C "$jar_dir" -- "$jar_name"
       ;;
     zip)
       archive="${archive_base}.zip"
       dest_path="$dest_dir/$archive"
-      if [ "$no_clobber" -eq 1 ] && [ -n "$out_dir_abs" ] && [ "$dest_dir" = "$out_dir_abs" ] && [ -e "$dest_path" ]; then
-        die "artifact already exists in output directory: $dest_path"
+      if [ "$no_clobber" -eq 1 ] && [ -e "$dest_path" ]; then
+        die "artifact already exists (refusing overwrite): $dest_path"
       fi
       # zip updates existing archives in place; remove first for a clean single-entry archive
       rm -f "$dest_path"
-      "$ZIP_CMD" -j "$dest_path" "$jar_path"
+      "$ZIP_CMD" -j -- "$dest_path" "$jar_path"
       ;;
     rar)
       archive="${archive_base}.rar"
       dest_path="$dest_dir/$archive"
-      if [ "$no_clobber" -eq 1 ] && [ -n "$out_dir_abs" ] && [ "$dest_dir" = "$out_dir_abs" ] && [ -e "$dest_path" ]; then
-        die "artifact already exists in output directory: $dest_path"
+      if [ "$no_clobber" -eq 1 ] && [ -e "$dest_path" ]; then
+        die "artifact already exists (refusing overwrite): $dest_path"
       fi
       rm -f "$dest_path"
-      "$RAR_CMD" a -ep -o+ "$dest_path" "$jar_path"
+      "$RAR_CMD" a -ep -o+ -- "$dest_path" "$jar_path"
       ;;
     *)
       die "unknown archive format: $archive_format"
@@ -476,10 +614,10 @@ move_jar() {
   dest_dir=$2
   mkdir -p "$dest_dir"
   dest_path="$dest_dir/$(basename "$jar_path")"
-  if [ "$no_clobber" -eq 1 ] && [ -n "$out_dir_abs" ] && [ "$dest_dir" = "$out_dir_abs" ] && [ -e "$dest_path" ]; then
-    die "artifact already exists in output directory: $dest_path"
+  if [ "$no_clobber" -eq 1 ] && [ -e "$dest_path" ]; then
+    die "artifact already exists (refusing overwrite): $dest_path"
   fi
-  mv -f "$jar_path" "$dest_dir/"
+  mv -f -- "$jar_path" "$dest_dir/"
 }
 
 output_artifact() {
@@ -509,18 +647,26 @@ cmd_build() {
 
 cmd_run() {
   local -a run_args=("$@")
-  require_pom
-  if uses_spring_boot; then
+  if [ -n "$main_source" ]; then
     if [ "${#run_args[@]}" -gt 0 ]; then
-      run_spring_boot "${run_args[@]}"
+      run_java_source "$main_source" "${run_args[@]}"
     else
-      run_spring_boot
+      run_java_source "$main_source"
     fi
     return
   fi
+  require_pom
+  if uses_spring_boot && [ "${#run_args[@]}" -eq 0 ] && [ "$(count_main_sources)" -le 1 ]; then
+    # Fast path for interactive Spring Boot development (no app argv).
+    run_spring_boot
+    return
+  fi
 
+  # With application args (or non-Boot projects): package then java -jar so
+  # argument boundaries are preserved exactly (no space-joining via Maven -D).
   run_maven_goal package
   jar_path=$(find_jar "$jar_dir" 1)
+  # java -jar does not accept "--"; jar path is positional after -jar.
   if [ "${#run_args[@]}" -gt 0 ]; then
     "$JAVA_CMD" -jar "$jar_path" "${run_args[@]}"
   else
@@ -548,11 +694,117 @@ cmd_clean() {
   run_maven_goal clean
 }
 
+cmd_doctor() {
+  local mvn_resolved os arch pair name cmd
+  os=$(uname -s 2>/dev/null || printf 'unknown')
+  arch=$(uname -m 2>/dev/null || printf 'unknown')
+  printf 'btx doctor\n'
+  printf '  btx:        %s (%s)\n' "$BTX_VERSION" "$0"
+  printf '  bash:       %s\n' "${BASH_VERSION:-unknown}"
+  printf '  os:         %s (%s)\n' "$os" "$arch"
+  printf '  BTX_MVN:    %s\n' "${BTX_MVN:-<unset, default mvn>}"
+  mvn_resolved=$(resolve_maven_cmd)
+  if command -v "$mvn_resolved" >/dev/null 2>&1 || [ -x "$mvn_resolved" ]; then
+    printf '  maven:      %s\n' "$mvn_resolved"
+    "$mvn_resolved" -v 2>/dev/null | head -n 1 | sed 's/^/              /' || true
+  else
+    printf '  maven:      missing (%s)\n' "$mvn_resolved"
+  fi
+  if command -v "$JAVA_CMD" >/dev/null 2>&1 || [ -x "$JAVA_CMD" ]; then
+    printf '  java:       %s\n' "$JAVA_CMD"
+    "$JAVA_CMD" -version 2>&1 | head -n 1 | sed 's/^/              /' || true
+  else
+    printf '  java:       missing (%s)\n' "$JAVA_CMD"
+  fi
+  for pair in "tar:$TAR_CMD" "zip:$ZIP_CMD" "rar:$RAR_CMD"; do
+    name=${pair%%:*}
+    cmd=${pair#*:}
+    if command -v "$cmd" >/dev/null 2>&1 || [ -x "$cmd" ]; then
+      printf '  %-11s %s\n' "$name:" "$cmd"
+    else
+      printf '  %-11s missing (%s)\n' "$name:" "$cmd"
+    fi
+  done
+}
+
+# Remove only files/blocks created by the installer. Never touch unrelated data.
+cmd_uninstall() {
+  local install_dir=${BTX_INSTALL_DIR:-$HOME/.local/bin}
+  local path_rc
+  local shell_name os
+  local marker_start='# >>> btx >>>'
+  local marker_end='# <<< btx <<<'
+  local tmp
+
+  shell_name=$(basename "${SHELL:-}")
+  os=$(uname -s 2>/dev/null || printf 'unknown')
+
+  printf 'btx: uninstalling from %s\n' "$install_dir" >&2
+
+  rm -f "$install_dir/btx"
+  rm -f "$HOME/.bash_completion.d/btx"
+  rm -f "$HOME/.zsh/completions/_btx"
+
+  case "$shell_name" in
+    zsh) path_rc="$HOME/.zshrc" ;;
+    bash)
+      if [ "$os" = "Darwin" ] && [ -f "$HOME/.bash_profile" ]; then
+        path_rc="$HOME/.bash_profile"
+      else
+        path_rc="$HOME/.bashrc"
+      fi
+      ;;
+    *) path_rc="$HOME/.profile" ;;
+  esac
+
+  strip_managed_block() {
+    local file=$1
+    [ -f "$file" ] || return 0
+    if ! grep -Fq "$marker_start" "$file" 2>/dev/null; then
+      return 0
+    fi
+    tmp=$(mktemp "${TMPDIR:-/tmp}/btx-uninstall.XXXXXX") || die "mktemp failed"
+    # Delete from marker_start through marker_end inclusive (portable awk)
+    awk -v s="$marker_start" -v e="$marker_end" '
+      $0 == s {skip=1; next}
+      $0 == e {skip=0; next}
+      !skip {print}
+    ' "$file" > "$tmp"
+    cat "$tmp" > "$file"
+    rm -f "$tmp"
+  }
+
+  strip_managed_block "$path_rc"
+  strip_managed_block "$HOME/.bashrc"
+  strip_managed_block "$HOME/.bash_profile"
+  strip_managed_block "$HOME/.zshrc"
+  strip_managed_block "$HOME/.profile"
+
+  # Legacy installer lines (pre-managed-block) — only exact known snippets
+  for file in "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.zshrc" "$HOME/.profile"; do
+    [ -f "$file" ] || continue
+    if grep -Fq '# btx installer' "$file" 2>/dev/null || grep -Fq '# btx completion' "$file" 2>/dev/null; then
+      tmp=$(mktemp "${TMPDIR:-/tmp}/btx-uninstall.XXXXXX") || die "mktemp failed"
+      grep -Fv '# btx installer' "$file" \
+        | grep -Fv '# btx completion' \
+        | grep -Fv "export PATH=\"$install_dir:\$PATH\"" \
+        | grep -Fv '.bash_completion.d/btx' \
+        | grep -Fv "fpath=(~/.zsh/completions \$fpath)" \
+        | grep -Fv 'autoload -Uz compinit && compinit' \
+        > "$tmp" || true
+      cat "$tmp" > "$file"
+      rm -f "$tmp"
+    fi
+  done
+
+  printf 'btx: uninstall complete (restart your shell if PATH still lists the old location)\n' >&2
+}
+
 run_project() {
   local action=$1
   local proj_dir=$2
   (
-    cd "$proj_dir" || exit 1
+    cd -- "$proj_dir" || exit 1
     case "$action" in
       build)
         run_maven_goal package || exit 1
@@ -598,6 +850,24 @@ record_group_path_error() {
   group_path_error_reasons+=("$reason")
 }
 
+canonical_dir() {
+  # Resolve to a physical path for deduplication (Bash 3.2 / macOS portable).
+  (cd -- "$1" && pwd -P) 2>/dev/null || printf '%s\n' "$1"
+}
+
+group_project_seen() {
+  local cand=$1
+  local existing
+  # Bash 3.2 + set -u: empty arrays must not be expanded via ${arr[@]}.
+  if [ "${#group_projects_canon[@]}" -eq 0 ]; then
+    return 1
+  fi
+  for existing in "${group_projects_canon[@]}"; do
+    [ "$existing" = "$cand" ] && return 0
+  done
+  return 1
+}
+
 collect_group_path() {
   group_path=$1
   if [ ! -d "$group_path" ]; then
@@ -609,8 +879,13 @@ collect_group_path() {
   while IFS= read -r pom; do
     found=1
     proj_dir=$(dirname "$pom")
+    canon=$(canonical_dir "$proj_dir")
+    if group_project_seen "$canon"; then
+      continue
+    fi
+    group_projects_canon+=("$canon")
     group_projects+=("$proj_dir")
-  done < <(find "$group_path" -type d -name target -prune -o -type f -name "pom.xml" -print)
+  done < <(find -P "$group_path" \( -type d -name target -o -type d -name .git \) -prune -o -type f -name "pom.xml" -print)
 
   if [ "$found" -ne 1 ]; then
     record_group_path_error "$group_path" "no pom.xml files found"
@@ -633,23 +908,52 @@ run_group_sequential() {
   done
 }
 
+# Wait until any active job finishes (Bash 3.2 portable; no wait -n).
 wait_for_group_job() {
-  # Wait on the oldest active PID. Avoids fractional sleep (BusyBox) and
-  # bash 4.3+ wait -n (unavailable on macOS system bash 3.2).
+  local i pid spins
+  while [ "$group_active" -gt 0 ]; do
+    spins=0
+    # Busy-poll briefly so fast jobs replenish slots without a 1s tax.
+    while [ "$spins" -lt 100 ]; do
+      for i in "${!group_pids[@]}"; do
+        pid=${group_pids[$i]}
+        [ -n "$pid" ] || continue
+        if ! kill -0 "$pid" 2>/dev/null; then
+          if wait "$pid" 2>/dev/null; then
+            group_success=$((group_success + 1))
+          else
+            record_group_failure "${group_pid_projects[$i]}"
+          fi
+          group_pids[i]=
+          group_pid_projects[i]=
+          group_active=$((group_active - 1))
+          return
+        fi
+      done
+      spins=$((spins + 1))
+    done
+    # Fractional sleep when available (macOS/GNU); else 1s (BusyBox).
+    sleep 0.05 2>/dev/null || sleep 1
+  done
+}
+
+kill_group_jobs() {
   local i pid
   for i in "${!group_pids[@]}"; do
     pid=${group_pids[$i]}
     [ -n "$pid" ] || continue
-    if wait "$pid"; then
-      group_success=$((group_success + 1))
-    else
-      record_group_failure "${group_pid_projects[$i]}"
-    fi
-    group_pids[$i]=
-    group_pid_projects[$i]=
-    group_active=$((group_active - 1))
-    return
+    # Signal each tracked project subshell.
+    kill "$pid" 2>/dev/null || true
   done
+}
+
+on_group_signal() {
+  group_interrupt_status=${1:-130}
+  printf 'btx: interrupted; stopping group jobs\n' >&2
+  kill_group_jobs
+  # Reap children to avoid zombies
+  wait 2>/dev/null || true
+  exit "$group_interrupt_status"
 }
 
 run_group_parallel() {
@@ -660,6 +964,9 @@ run_group_parallel() {
   group_pids=()
   group_pid_projects=()
   group_active=0
+
+  trap 'on_group_signal 130' INT
+  trap 'on_group_signal 143' TERM
 
   for proj_dir in "${group_projects[@]}"; do
     group_total=$((group_total + 1))
@@ -676,6 +983,8 @@ run_group_parallel() {
   while [ "$group_active" -gt 0 ]; do
     wait_for_group_job
   done
+
+  trap - INT TERM
 }
 
 report_group_summary() {
@@ -702,7 +1011,12 @@ report_group_summary() {
 
 cmd_group() {
   local action=$1
-  no_clobber=0
+  # Refuse silent overwrites when multiple projects share an output basename.
+  if [ -n "$out_dir" ] || [ -n "$archive_format" ]; then
+    no_clobber=1
+  else
+    no_clobber=0
+  fi
   group_total=0
   group_success=0
   group_failed=0
@@ -710,6 +1024,7 @@ cmd_group() {
   group_path_errors=()
   group_path_error_reasons=()
   group_projects=()
+  group_projects_canon=()
 
   # Parallel jobs imply skip-tests except for test/clean (no tests involved)
   if [ "$jobs_limit" -gt 1 ] && [ "$action" != "test" ] && [ "$action" != "clean" ]; then
@@ -746,14 +1061,40 @@ main() {
     -h|--help)
       usage 0
       ;;
+    -V|--version)
+      printf 'btx %s\n' "$BTX_VERSION"
+      exit 0
+      ;;
   esac
 
   cmd=$1
   shift
 
+  case "$cmd" in
+    doctor)
+      parse_args "$@"
+      [ "$arg_count" -eq 0 ] || die "unexpected arguments for doctor"
+      [ -z "$main_source" ] || die "--main is only valid for the run command"
+      BASE_PWD=$(pwd)
+      cmd_doctor
+      return
+      ;;
+    uninstall)
+      parse_args "$@"
+      [ "$arg_count" -eq 0 ] || die "unexpected arguments for uninstall"
+      [ -z "$main_source" ] || die "--main is only valid for the run command"
+      cmd_uninstall
+      return
+      ;;
+  esac
+
   parse_args "$@"
   BASE_PWD=$(pwd)
   resolve_out_dir
+
+  if [ -n "$main_source" ] && [ "$cmd" != "run" ]; then
+    die "--main is only valid for the run command"
+  fi
 
   if [ "$jobs_limit" -ne 1 ] && [ "$group_mode" -ne 1 ]; then
     die "-j/--jobs requires -g/--group"
@@ -774,6 +1115,7 @@ main() {
         cmd_group "$cmd"
         ;;
       run)
+        [ -z "$main_source" ] || die "--main cannot be used with -g/--group"
         [ -z "$out_dir" ] || die "-o/--out is only supported for build and install"
         [ -z "$archive_format" ] || die "archive options are only supported for build and install"
         require_tools "$cmd"
@@ -795,6 +1137,9 @@ main() {
     run)
       [ -z "$out_dir" ] || die "-o/--out is only supported for build and install"
       [ -z "$archive_format" ] || die "archive options are only supported for build and install"
+      if [ -n "$main_source" ] && [ "$jar_dir_set" -eq 1 ]; then
+        die "-t/--target-dir cannot be used with --main"
+      fi
       require_tools "$cmd"
       if [ "$arg_count" -gt 0 ]; then
         cmd_run "${args[@]}"
