@@ -55,7 +55,7 @@ curl -fsSL https://raw.githubusercontent.com/ErfanDavoodiNasr/btx/master/install
 Pin a release tag for reproducibility (recommended over mutable `master`):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ErfanDavoodiNasr/btx/master/install.sh | BTX_VERSION=v1.2.0 bash
+curl -fsSL https://raw.githubusercontent.com/ErfanDavoodiNasr/btx/master/install.sh | BTX_VERSION=v1.3.0 bash
 ```
 
 What this script does:
@@ -68,13 +68,21 @@ What this script does:
 - Enables bash and zsh completion for the active login shell.
 - Does **not** auto-exec a new shell unless you set `BTX_RESTART_SHELL=1`.
 
-Uninstall:
+Update from the terminal to the latest GitHub release:
 
 ```sh
-btx uninstall
-# or
-curl -fsSL …/install.sh | bash -s -- --uninstall
+btx update
 ```
+
+Remove btx, its installed completions, and installer-managed shell configuration:
+
+```sh
+btx remove
+# or
+btx uninstall
+```
+
+`remove` prints a short goodbye after cleanup. It keeps unrelated files in the install directory and other shell configuration intact.
 
 Supply-chain note: `curl | bash` trusts GitHub HTTPS. Pinning a tag improves reproducibility. Fetching a checksum from the same mutable origin is not an independent trust anchor.
 
@@ -132,7 +140,8 @@ Run `btx -h` or `btx --help` for the same summary when you forget the supported 
 | `install`   | `mvn clean install`; installs artifacts into your local Maven repository. |
 | `clean`     | `mvn clean`; removes `target/` (and other build output) to free disk space. |
 | `doctor`    | Print btx/Bash/OS and tool availability (Maven, Java, tar, zip, rar). |
-| `uninstall` | Remove a user-local install and managed shell rc blocks. |
+| `update`    | Run the official installer and update the current user-local installation from the latest GitHub release. |
+| `remove`    | Remove btx, its installed completions, and installer-managed shell rc blocks; prints a goodbye. Alias: `uninstall`. |
 
 ### Options
 
@@ -331,4 +340,4 @@ bash tests/run.sh          # hermetic suite (fake mvn/java/tar/zip/rar)
 bash tests/run.sh parallel # run one case by name filter
 ```
 
-CI runs ShellCheck, hermetic tests on Ubuntu + macOS, Bash 3.2 via `bash:3.2`, real Maven fixtures, and a live Spring Boot check that verifies the requested port overrides packaged and external config without changing either file.
+CI runs ShellCheck, hermetic tests on Ubuntu + macOS, Bash 3.2 via `bash:3.2`, real Maven fixtures, a live Spring Boot port override check, and hermetic `update`/`remove` command tests.

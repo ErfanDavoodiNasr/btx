@@ -3,7 +3,8 @@
 # Requires Bash 3.2+ (macOS system Bash compatible).
 set -euo pipefail
 
-BTX_VERSION="1.2.0"
+BTX_VERSION="1.3.0"
+BTX_INSTALL_SCRIPT_URL="https://raw.githubusercontent.com/ErfanDavoodiNasr/btx/master/install.sh"
 
 die() {
   printf 'btx: %s\n' "$*" >&2
@@ -21,7 +22,8 @@ Commands:
   install      Build the project and install artifacts to the local repository
   clean        Remove build output (mvn clean); frees target/ disk space
   doctor       Report tool versions and availability (safe diagnostics)
-  uninstall    Remove a user-local btx install and managed shell rc blocks
+  update       Install the latest GitHub release of btx
+  remove       Remove btx and its managed shell setup (alias: uninstall)
 
 Options:
   -st, --skip-tests  Disable test execution (build, run, install; not valid for test/clean)
@@ -207,6 +209,94 @@ require_tools() {
 require_pom() {
   [ -f "pom.xml" ] || die "pom.xml not found in $PWD"
 }
+
+get_btx_script_dir() {
+  local script_path=${BASH_SOURCE[0]}
+  local script_dir symlink_target
+
+  case "$script_path" in
+    */*) ;;
+    *)
+      if [ -f "$PWD/$script_path" ]; then
+        script_path=$PWD/$script_path
+      else
+        script_path=$(command -v "$script_path" 2>/dev/null || true)
+      fi
+      ;;
+  esac
+  [ -n "$script_path" ] || return 1
+  case "$script_path" in
+    /*) ;;
+    *) script_path=$PWD/$script_path ;;
+  esac
+
+  # Follow symlinks so update/remove targets the installed script, not its link.
+  while [ -L "$script_path" ]; do
+    script_dir=$(cd "$(dirname "$script_path")" 2>/dev/null && pwd) || return 1
+    symlink_target=$(readlink "$script_path") || return 1
+    case "$symlink_target" in
+      /*) script_path=$symlink_target ;;
+      *) script_path=$script_dir/$symlink_target ;;
+    esac
+  done
+
+  cd "$(dirname "$script_path")" 2>/dev/null && pwd
+}
+
+get_btx_install_dir() {
+  local script_dir
+
+  if [ -n "${BTX_INSTALL_DIR:-}" ]; then
+    case "$BTX_INSTALL_DIR" in
+      /*) printf '%s\n' "$BTX_INSTALL_DIR" ;;
+      *) printf '%s\n' "$PWD/$BTX_INSTALL_DIR" ;;
+    esac
+    return 0
+  fi
+
+  script_dir=$(get_btx_script_dir 2>/dev/null || true)
+  if [ -n "$script_dir" ] && [ ! -f "$script_dir/install.sh" ]; then
+    printf '%s\n' "$script_dir"
+  else
+    printf '%s\n' "$HOME/.local/bin"
+  fi
+}
+
+cmd_update() (
+  local install_dir installer_tmp first_line
+
+  install_dir=$(get_btx_install_dir) || die "unable to locate the btx install directory"
+  installer_tmp=$(mktemp "${TMPDIR:-/tmp}/btx-update.XXXXXX") || die "mktemp failed"
+  trap 'rm -f "$installer_tmp"' EXIT
+  printf 'btx: checking GitHub for the latest release...\n'
+
+  if command -v curl >/dev/null 2>&1; then
+    if ! curl -fsSL "$BTX_INSTALL_SCRIPT_URL" -o "$installer_tmp"; then
+      die "unable to download the btx installer"
+    fi
+  elif command -v wget >/dev/null 2>&1; then
+    if ! wget -qO "$installer_tmp" "$BTX_INSTALL_SCRIPT_URL"; then
+      die "unable to download the btx installer"
+    fi
+  else
+    die "btx update requires curl or wget"
+  fi
+
+  first_line=$(head -n 1 "$installer_tmp")
+  case "$first_line" in
+    '#!'*bash*) ;;
+    *) die "downloaded btx installer is invalid" ;;
+  esac
+  if ! bash -n "$installer_tmp" >/dev/null 2>&1; then
+    die "downloaded btx installer failed its Bash syntax check"
+  fi
+
+  unset BTX_REF BTX_VERSION
+  export BTX_INSTALL_DIR="$install_dir"
+  export BTX_NO_RESTART=1
+  export CI=1
+  bash "$installer_tmp"
+)
 
 parse_args() {
   skip_tests=0
@@ -776,12 +866,14 @@ cmd_doctor() {
 
 # Remove only files/blocks created by the installer. Never touch unrelated data.
 cmd_uninstall() {
-  local install_dir=${BTX_INSTALL_DIR:-$HOME/.local/bin}
+  local install_dir
   local path_rc
   local shell_name os
   local marker_start='# >>> btx >>>'
   local marker_end='# <<< btx <<<'
   local tmp
+
+  install_dir=$(get_btx_install_dir) || die "unable to locate the btx install directory"
 
   shell_name=$(basename "${SHELL:-}")
   os=$(uname -s 2>/dev/null || printf 'unknown')
@@ -845,6 +937,11 @@ cmd_uninstall() {
   done
 
   printf 'btx: uninstall complete (restart your shell if PATH still lists the old location)\n' >&2
+}
+
+cmd_remove() {
+  cmd_uninstall
+  printf 'btx: sorry to see you go. Thanks for building with me — bye for now!\n'
 }
 
 run_project() {
@@ -1118,6 +1215,22 @@ main() {
   shift
 
   case "$cmd" in
+    update)
+      if [ $# -eq 0 ]; then
+        cmd_update
+        return
+      fi
+      if [ $# -eq 1 ]; then
+        case "$1" in
+          -h|--help) usage 0 ;;
+          -V|--version)
+            printf 'btx %s\n' "$BTX_VERSION"
+            return
+            ;;
+        esac
+      fi
+      die "unexpected arguments for update"
+      ;;
     doctor)
       parse_args "$@"
       [ "$arg_count" -eq 0 ] || die "unexpected arguments for doctor"
@@ -1127,12 +1240,16 @@ main() {
       cmd_doctor
       return
       ;;
-    uninstall)
+    remove|uninstall)
       parse_args "$@"
-      [ "$arg_count" -eq 0 ] || die "unexpected arguments for uninstall"
+      [ "$arg_count" -eq 0 ] || die "unexpected arguments for $cmd"
       [ -z "$main_source" ] || die "--main is only valid for the run command"
       [ "$port_set" -eq 0 ] || die "-p/--port is only valid for the run command"
-      cmd_uninstall
+      if [ "$cmd" = "remove" ]; then
+        cmd_remove
+      else
+        cmd_uninstall
+      fi
       return
       ;;
   esac

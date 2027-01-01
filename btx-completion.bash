@@ -6,7 +6,7 @@ _btx_completion() {
   cur=${COMP_WORDS[COMP_CWORD]}
   prev=${COMP_WORDS[COMP_CWORD-1]}
   cmd=${COMP_WORDS[1]}
-  cmds="build run test install clean doctor uninstall"
+  cmds="build run test install clean doctor update remove uninstall"
   top_opts="-h --help -V --version"
 
   # shellcheck disable=SC2207 # mapfile/readarray are Bash 4+; keep Bash 3.2-safe
@@ -56,7 +56,7 @@ _btx_completion() {
       COMPREPLY=( $(compgen -W "$opts" -- "$cur") )
       return 0
       ;;
-    doctor|uninstall)
+    doctor|update|remove|uninstall)
       opts="-h --help -V --version"
       COMPREPLY=( $(compgen -W "$opts" -- "$cur") )
       return 0

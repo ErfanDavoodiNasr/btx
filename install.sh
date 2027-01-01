@@ -29,7 +29,7 @@ usage_install() {
   cat <<'USAGE'
 Usage: install.sh [--version <tag>|--ref <ref>] [--uninstall] [--help]
 
-  --version <tag>  Install a release tag (e.g. v1.2.0). Alias: BTX_VERSION.
+  --version <tag>  Install a release tag (e.g. v1.3.0). Alias: BTX_VERSION.
   --ref <ref>      Install an explicit git ref (branch, tag, or commit).
   --uninstall      Remove user-local btx files and managed shell rc blocks.
   --help           Show this help.
@@ -521,4 +521,4 @@ fi
 # shellcheck disable=SC2016
 printf 'Restart your shell (or: export PATH=%s:"$PATH") to load PATH and completions.\n' "$install_dir_q"
 printf 'Tip: set BTX_RESTART_SHELL=1 to auto-launch a shell after install.\n'
-printf 'Uninstall: %s --uninstall   or: btx uninstall\n' "$0"
+printf 'Remove btx later with: btx remove (or: %s --uninstall)\n' "$0"

@@ -172,7 +172,8 @@ setup_ws() {
   export PATH="$ROOT/bin:$PATH"
   cd "$ROOT"
   unset BTX_FAKE_JAR_NAME BTX_MVN_EXIT BTX_JAVA_EXIT BTX_TAR_EXIT BTX_ZIP_EXIT BTX_RAR_EXIT || true
-  unset BTX_MVN BTX_JAVA BTX_TAR BTX_ZIP BTX_RAR || true
+  unset BTX_MVN BTX_JAVA BTX_TAR BTX_ZIP BTX_RAR BTX_INSTALL_DIR BTX_BASE_URL BTX_VERSION BTX_REF BTX_NO_RESTART || true
+  unset BTX_UPDATE_FIXTURE BTX_UPDATE_RESULT BTX_UPDATE_CURL_ARGS BTX_UPDATE_CURL_FAIL || true
 }
 
 teardown_ws() {
@@ -203,6 +204,9 @@ test_help_and_version() {
   assert_contains "version text" "$ROOT/version.out" "btx "
   assert_fail "unknown command" "$BTX" nope
   assert_fail "unknown flag" "$BTX" build --nope
+  "$BTX" --help > "$ROOT/help.out"
+  assert_contains "help lists update" "$ROOT/help.out" "update"
+  assert_contains "help lists remove" "$ROOT/help.out" "remove"
 }
 
 test_maven_argv_build() {
@@ -641,6 +645,140 @@ test_installer() {
   wait "$http_pid" 2>/dev/null || true
 }
 
+prepare_update_fixture() {
+  cat > "$ROOT/fake-installer.sh" <<'EOF'
+#!/usr/bin/env bash
+{
+  printf 'BTX_INSTALL_DIR=%s\n' "${BTX_INSTALL_DIR:-<unset>}"
+  printf 'BTX_VERSION=%s\n' "${BTX_VERSION:-<unset>}"
+  printf 'BTX_REF=%s\n' "${BTX_REF:-<unset>}"
+  printf 'CI=%s\n' "${CI:-<unset>}"
+  printf 'BTX_NO_RESTART=%s\n' "${BTX_NO_RESTART:-<unset>}"
+  printf 'ARG_COUNT=%s\n' "$#"
+} > "$BTX_UPDATE_RESULT"
+EOF
+  cat > "$ROOT/bin/curl" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$@" > "$BTX_UPDATE_CURL_ARGS"
+if [ "${BTX_UPDATE_CURL_FAIL:-0}" -eq 1 ]; then
+  exit 22
+fi
+out=
+while [ $# -gt 0 ]; do
+  if [ "$1" = "-o" ]; then
+    shift
+    out=$1
+  fi
+  shift
+done
+[ -n "$out" ] || exit 2
+cp "$BTX_UPDATE_FIXTURE" "$out"
+EOF
+  chmod +x "$ROOT/bin/curl"
+  export BTX_UPDATE_FIXTURE="$ROOT/fake-installer.sh"
+  export BTX_UPDATE_RESULT="$ROOT/update-result"
+  export BTX_UPDATE_CURL_ARGS="$ROOT/curl-args"
+}
+
+test_update_latest_release() {
+  export HOME="$ROOT/update home"
+  update_tmp="$ROOT/update temp"
+  mkdir -p "$HOME" "$update_tmp"
+  prepare_update_fixture
+  unset BTX_INSTALL_DIR BTX_BASE_URL
+  export BTX_VERSION=v0.0.1 BTX_REF=old-branch
+  TMPDIR="$update_tmp" "$BTX" update
+  assert_contains "update downloads official installer" "$ROOT/curl-args" "https://raw.githubusercontent.com/ErfanDavoodiNasr/btx/master/install.sh"
+  assert_contains "update uses default user install dir" "$ROOT/update-result" "BTX_INSTALL_DIR=$HOME/.local/bin"
+  assert_contains "update ignores version pin" "$ROOT/update-result" "BTX_VERSION=<unset>"
+  assert_contains "update ignores ref pin" "$ROOT/update-result" "BTX_REF=<unset>"
+  assert_contains "update suppresses prompts" "$ROOT/update-result" "CI=1"
+  assert_contains "update never restarts shell" "$ROOT/update-result" "BTX_NO_RESTART=1"
+  assert_contains "update invokes installer without args" "$ROOT/update-result" "ARG_COUNT=0"
+  assert_ok "update cleans downloaded installer" test -z "$(ls -A "$update_tmp")"
+  assert_ok "update does not replace checkout binary" bash -c "\"$BTX\" --version | grep -Fxq 'btx 1.3.0'"
+  assert_ok "update supports help" "$BTX" update --help
+  assert_fail "update rejects extra args" "$BTX" update --force
+}
+
+test_update_detects_custom_install_dir() {
+  export HOME="$ROOT/update custom home"
+  install_dir="$ROOT/custom install/bin"
+  expected_install_dir=
+  mkdir -p "$HOME" "$install_dir"
+  expected_install_dir=$(cd "$install_dir" && pwd)
+  cp "$BTX" "$install_dir/btx"
+  prepare_update_fixture
+  unset BTX_INSTALL_DIR BTX_BASE_URL BTX_VERSION BTX_REF
+  "$install_dir/btx" update
+  assert_contains "update keeps custom install path" "$ROOT/update-result" "BTX_INSTALL_DIR=$expected_install_dir"
+}
+
+test_update_download_failure() {
+  prepare_update_fixture
+  export BTX_UPDATE_CURL_FAIL=1
+  assert_fail "update reports download failure" "$BTX" update
+  assert_fail "failed download does not run installer" test -e "$ROOT/update-result"
+}
+
+test_update_rejects_invalid_installer() {
+  prepare_update_fixture
+  printf '<html>not an installer</html>\n' > "$BTX_UPDATE_FIXTURE"
+  assert_fail "update rejects invalid downloaded script" "$BTX" update
+  assert_fail "invalid script is not executed" test -e "$ROOT/update-result"
+}
+
+test_remove_custom_install() {
+  export HOME="$ROOT/remove home"
+  export SHELL=/bin/bash
+  install_dir="$ROOT/custom install/bin"
+  mkdir -p "$HOME/.bash_completion.d" "$HOME/.zsh/completions" "$install_dir"
+  cp "$BTX" "$install_dir/btx"
+  printf 'keep me\n' > "$install_dir/other-file"
+  printf 'completion\n' > "$HOME/.bash_completion.d/btx"
+  printf 'completion\n' > "$HOME/.zsh/completions/_btx"
+  printf '%s\n' \
+    before \
+    '# >>> btx >>>' \
+    "export PATH='$install_dir':\"\$PATH\"" \
+    '# <<< btx <<<' \
+    after > "$HOME/.bashrc"
+  printf '%s\n' before-zsh '# >>> btx >>>' 'fpath=(~/.zsh/completions $fpath)' '# <<< btx <<<' after-zsh > "$HOME/.zshrc"
+  unset BTX_INSTALL_DIR
+  output=$("$install_dir/btx" remove 2>&1)
+  printf '%s\n' "$output" > "$ROOT/remove-output"
+  assert_fail "remove deletes installed binary" test -e "$install_dir/btx"
+  assert_fail "remove deletes bash completion" test -e "$HOME/.bash_completion.d/btx"
+  assert_fail "remove deletes zsh completion" test -e "$HOME/.zsh/completions/_btx"
+  assert_ok "remove preserves unrelated install files" grep -Fxq 'keep me' "$install_dir/other-file"
+  assert_not_contains "remove clears bash marker" "$HOME/.bashrc" "# >>> btx >>>"
+  assert_not_contains "remove clears zsh marker" "$HOME/.zshrc" "# >>> btx >>>"
+  assert_contains "remove preserves bash rc content" "$HOME/.bashrc" "before"
+  assert_contains "remove preserves zsh rc content" "$HOME/.zshrc" "after-zsh"
+  assert_contains "remove prints goodbye" "$ROOT/remove-output" "sorry to see you go"
+}
+
+test_remove_default_install() {
+  export HOME="$ROOT/remove default home"
+  export SHELL=/bin/bash
+  install_dir="$HOME/.local/bin"
+  mkdir -p "$install_dir"
+  cp "$BTX" "$install_dir/btx"
+  unset BTX_INSTALL_DIR
+  "$BTX" remove
+  assert_fail "remove detects default install dir" test -e "$install_dir/btx"
+}
+
+test_uninstall_alias() {
+  export HOME="$ROOT/uninstall home"
+  install_dir="$ROOT/uninstall-bin"
+  mkdir -p "$HOME" "$install_dir"
+  cp "$BTX" "$install_dir/btx"
+  export BTX_INSTALL_DIR="$install_dir"
+  "$BTX" uninstall
+  assert_fail "uninstall alias removes binary" test -e "$install_dir/btx"
+}
+
 test_signals() {
   mkdir -p s1 s2 s3
   echo '<project/>' > s1/pom.xml
@@ -718,6 +856,13 @@ run_case archives test_archives
 run_case archive_fail test_archive_fail
 run_case doctor test_doctor
 run_case installer test_installer
+run_case update_latest test_update_latest_release
+run_case update_custom_dir test_update_detects_custom_install_dir
+run_case update_failure test_update_download_failure
+run_case update_invalid_script test_update_rejects_invalid_installer
+run_case remove test_remove_custom_install
+run_case remove_default test_remove_default_install
+run_case uninstall_alias test_uninstall_alias
 run_case signals test_signals
 run_case syntax test_syntax
 
