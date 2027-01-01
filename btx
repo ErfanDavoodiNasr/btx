@@ -3,7 +3,7 @@
 # Requires Bash 3.2+ (macOS system Bash compatible).
 set -euo pipefail
 
-BTX_VERSION="1.1.0"
+BTX_VERSION="1.2.0"
 
 die() {
   printf 'btx: %s\n' "$*" >&2
@@ -29,6 +29,7 @@ Options:
                      (dirs are the positional args; default: current directory)
   -t, --target-dir <dir> Look for built JARs in <dir> (default: target/)
   --main <file.java> Run this Java entry point (project inferred from nearest pom.xml)
+  -p, --port <port>   Override the Spring Boot server port for this run (1-65535)
   -o, --out <dir>    Move the built JAR into <dir> when a JAR is produced
   --tar              Archive the JAR as .tar (into the JAR directory unless -o is set)
   --tar-gz           Archive the JAR as .tar.gz (into the JAR directory unless -o is set)
@@ -46,6 +47,7 @@ Notes:
   args, btx packages then runs java -jar so argument boundaries are preserved.
   If a Spring Boot project has multiple main() classes, btx packages and runs
   its executable JAR. Use --main to select a specific Java source file.
+  --port passes --server.port=<port> to the application without editing config files.
 USAGE
   exit "${1:-1}"
 }
@@ -215,6 +217,8 @@ parse_args() {
   jobs_limit=1
   group_mode=0
   main_source=
+  port=
+  port_set=0
   maven_project_args=()
   args=()
 
@@ -236,6 +240,14 @@ parse_args() {
         shift
         [ $# -gt 0 ] || die "missing argument for --main"
         main_source=$1
+        ;;
+      -p|--port)
+        shift
+        [ $# -gt 0 ] || die "missing argument for -p/--port"
+        set_port "$1"
+        ;;
+      --port=*)
+        set_port "${1#*=}"
         ;;
       -o|--out)
         shift
@@ -291,6 +303,26 @@ parse_args() {
   done
 
   arg_count=${#args[@]}
+}
+
+set_port() {
+  local value=$1 normalized
+  [ "$port_set" -eq 0 ] || die "-p/--port may only be specified once"
+  case "$value" in
+    ''|*[!0-9]*) die "invalid port: $value (expected a number from 1 to 65535)" ;;
+  esac
+
+  normalized=$value
+  while [ "${normalized#0}" != "$normalized" ]; do
+    normalized=${normalized#0}
+  done
+  [ -n "$normalized" ] || die "invalid port: $value (expected a number from 1 to 65535)"
+  if [ "${#normalized}" -gt 5 ] || { [ "${#normalized}" -eq 5 ] && [ "$normalized" -gt 65535 ]; }; then
+    die "invalid port: $value (expected a number from 1 to 65535)"
+  fi
+
+  port=$normalized
+  port_set=1
 }
 
 set_archive_format() {
@@ -647,6 +679,21 @@ cmd_build() {
 
 cmd_run() {
   local -a run_args=("$@")
+  local run_arg
+
+  if [ "$port_set" -eq 1 ]; then
+    if [ "${#run_args[@]}" -gt 0 ]; then
+      for run_arg in "${run_args[@]}"; do
+        case "$run_arg" in
+          --server.port|--server.port=*)
+            die "do not pass --server.port with -p/--port; use the BTX port option"
+            ;;
+        esac
+      done
+    fi
+    run_args+=("--server.port=$port")
+  fi
+
   if [ -n "$main_source" ]; then
     if [ "${#run_args[@]}" -gt 0 ]; then
       run_java_source "$main_source" "${run_args[@]}"
@@ -1075,6 +1122,7 @@ main() {
       parse_args "$@"
       [ "$arg_count" -eq 0 ] || die "unexpected arguments for doctor"
       [ -z "$main_source" ] || die "--main is only valid for the run command"
+      [ "$port_set" -eq 0 ] || die "-p/--port is only valid for the run command"
       BASE_PWD=$(pwd)
       cmd_doctor
       return
@@ -1083,6 +1131,7 @@ main() {
       parse_args "$@"
       [ "$arg_count" -eq 0 ] || die "unexpected arguments for uninstall"
       [ -z "$main_source" ] || die "--main is only valid for the run command"
+      [ "$port_set" -eq 0 ] || die "-p/--port is only valid for the run command"
       cmd_uninstall
       return
       ;;
@@ -1095,12 +1144,16 @@ main() {
   if [ -n "$main_source" ] && [ "$cmd" != "run" ]; then
     die "--main is only valid for the run command"
   fi
+  if [ "$port_set" -eq 1 ] && [ "$cmd" != "run" ]; then
+    die "-p/--port is only valid for the run command"
+  fi
 
   if [ "$jobs_limit" -ne 1 ] && [ "$group_mode" -ne 1 ]; then
     die "-j/--jobs requires -g/--group"
   fi
 
   if [ "$group_mode" -eq 1 ]; then
+    [ "$port_set" -eq 0 ] || die "-p/--port cannot be used with -g/--group"
     case "$cmd" in
       build|install)
         require_tools "$cmd"

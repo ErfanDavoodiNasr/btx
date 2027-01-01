@@ -55,7 +55,7 @@ curl -fsSL https://raw.githubusercontent.com/ErfanDavoodiNasr/btx/master/install
 Pin a release tag for reproducibility (recommended over mutable `master`):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ErfanDavoodiNasr/btx/master/install.sh | BTX_VERSION=v1.1.0 bash
+curl -fsSL https://raw.githubusercontent.com/ErfanDavoodiNasr/btx/master/install.sh | BTX_VERSION=v1.2.0 bash
 ```
 
 What this script does:
@@ -142,6 +142,7 @@ Run `btx -h` or `btx --help` for the same summary when you forget the supported 
 | `-g`, `--group`            | Run the command on every Maven project under the given directories (positional args; default: current directory). Works with `build`, `run`, `test`, `install`, and `clean`. Duplicate physical projects (overlapping roots/symlinks) are deduplicated. |
 | `-t`, `--target-dir <dir>` | Look for built JARs in `<dir>` (default: `target/`). |
 | `--main <file.java>`       | Run the Java main class declared by this source file. btx finds the nearest `pom.xml`, builds that project, and launches the selected class with Maven runtime dependencies. |
+| `-p`, `--port <port>`      | Pass `--server.port=<port>` to the application for this run (valid range: 1–65535). Spring Boot uses it to override configured ports without editing config files. Not available with group mode. |
 | `-o`, `--out <dir>`        | Move the built JAR into `<dir>`. Single-project mode overwrites same-named files. **Group mode refuses collisions** (same basename from two projects). Fails if only auxiliary artifacts exist or if multiple primary JARs are ambiguous. |
 | `--tar`                    | Produce a `.tar` archive; stored in the JAR directory (default `target/`) unless `--out` is provided (the JAR stays where it was built). |
 | `--tar-gz`                 | Produce a `.tar.gz` archive; stored in the JAR directory (default `target/`) unless `--out` is provided. |
@@ -157,6 +158,7 @@ Run `btx -h` or `btx --help` for the same summary when you forget the supported 
 - Build, test, install, and normal run invocations start with `clean` (`mvn clean …`). Runtime dependency lookup for `run --main` uses a separate Maven goal. There is no `--no-clean` mode.
 - Commands that target a single project require a `pom.xml` in the current directory. `run --main` finds the nearest `pom.xml` above the supplied Java file and builds that reactor module with its dependencies when applicable.
 - `run` passes trailing arguments to the launched application (use `--` when your args start with `-`). In group mode (`-g`), positional args are directory roots — application args are not forwarded.
+- `run --port 1010` and `run -p 1010` pass `--server.port=1010` as the final Spring Boot application argument. The project’s properties/YAML files are not modified. Do not combine this option with an application `--server.port` argument.
 - `run --main src/main/java/com/example/App.java` selects that source's package and class name, then runs the compiled class with the project's runtime dependencies. This works when several Java files define a `main()` method.
 - Spring Boot is detected via `<artifactId>spring-boot-maven-plugin</artifactId>` or `<artifactId>spring-boot-starter-parent</artifactId>` (comments alone do not count).
 - `-g` / `--group` reuses the chosen command for every directory containing a `pom.xml` that `find` discovers (`target/` and `.git/` pruned). In multi-module roots this does **not** preserve Maven reactor order — prefer `btx build` from the reactor root for coordinated builds.
@@ -272,6 +274,13 @@ Restart or reload your shell for completion scripts to take effect.
   btx run --main src/main/java/com/example/Main.java -st -- --profile=dev
   ```
 
+- Run a Spring Boot app on a one-off port without changing its properties/YAML files:
+
+  ```sh
+  btx run --port 1010
+  # or: btx run -p 1010
+  ```
+
 - Pass arguments to the JAR (use `--` before flags):
 
   ```sh
@@ -322,4 +331,4 @@ bash tests/run.sh          # hermetic suite (fake mvn/java/tar/zip/rar)
 bash tests/run.sh parallel # run one case by name filter
 ```
 
-CI runs ShellCheck, hermetic tests on Ubuntu + macOS, Bash 3.2 via `bash:3.2`, and a real Maven fixture build.
+CI runs ShellCheck, hermetic tests on Ubuntu + macOS, Bash 3.2 via `bash:3.2`, real Maven fixtures, and a live Spring Boot check that verifies the requested port overrides packaged and external config without changing either file.

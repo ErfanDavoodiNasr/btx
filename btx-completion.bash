@@ -19,6 +19,10 @@ _btx_completion() {
     COMPREPLY=( $(compgen -d -- "$cur") )
     return 0
   fi
+  if [ "$prev" = "-p" ] || [ "$prev" = "--port" ]; then
+    COMPREPLY=()
+    return 0
+  fi
   if [ "$prev" = "--main" ]; then
     COMPREPLY=( $(compgen -f -- "$cur") )
     return 0
@@ -35,7 +39,7 @@ _btx_completion() {
       return 0
       ;;
     run)
-      opts="-st --skip-tests -g --group -j --jobs -t --target-dir --main -h --help -V --version"
+      opts="-st --skip-tests -g --group -j --jobs -t --target-dir --main -p --port -h --help -V --version"
       if [ "${cur#-}" = "$cur" ]; then
         COMPREPLY=( $(compgen -d -- "$cur") $(compgen -W "$opts" -- "$cur") )
         return 0

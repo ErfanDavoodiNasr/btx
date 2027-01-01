@@ -356,6 +356,92 @@ POM
   assert_ok "port exact" grep -Fxq -- "--server.port=8080" boot/.btx-java-argv
 }
 
+test_run_port_override() {
+  mkdir -p boot/src/main/resources
+  cat > boot/pom.xml <<'POM'
+<project>
+  <parent>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-parent</artifactId>
+    <version>3.0.0</version>
+  </parent>
+</project>
+POM
+  printf 'server.port=8080\n' > boot/src/main/resources/application.properties
+  (cd boot && "$BTX" run -st --port 1010)
+  assert_contains "port override packages app" boot/.btx-mvn-argv "package"
+  assert_not_contains "port override skips spring-boot:run" boot/.btx-mvn-argv "spring-boot:run"
+  assert_ok "port override runs jar" grep -Fxq -- "-jar" boot/.btx-java-argv
+  assert_ok "port override forwarded exactly" grep -Fxq -- "--server.port=1010" boot/.btx-java-argv
+  assert_ok "config file remains unchanged" grep -Fxq -- "server.port=8080" boot/src/main/resources/application.properties
+}
+
+test_run_port_short_and_app_args() {
+  mkdir -p boot
+  cat > boot/pom.xml <<'POM'
+<project>
+  <parent>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-parent</artifactId>
+    <version>3.0.0</version>
+  </parent>
+</project>
+POM
+  (cd boot && "$BTX" run -st -p 1011 -- --spring.profiles.active=dev)
+  assert_ok "short port option forwarded" grep -Fxq -- "--server.port=1011" boot/.btx-java-argv
+  assert_ok "other app args preserved" grep -Fxq -- "--spring.profiles.active=dev" boot/.btx-java-argv
+}
+
+test_run_port_equals_form() {
+  mkdir -p boot
+  cat > boot/pom.xml <<'POM'
+<project>
+  <parent>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-parent</artifactId>
+    <version>3.0.0</version>
+  </parent>
+</project>
+POM
+  (cd boot && "$BTX" run -st --port=65535)
+  assert_ok "equals port form accepts max port" grep -Fxq -- "--server.port=65535" boot/.btx-java-argv
+}
+
+test_run_port_selected_main() {
+  mkdir -p boot/src/main/java/com/example
+  cat > boot/pom.xml <<'POM'
+<project>
+  <parent>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-parent</artifactId>
+    <version>3.0.0</version>
+  </parent>
+</project>
+POM
+  cat > boot/src/main/java/com/example/Main.java <<'JAVA'
+package com.example;
+public class Main { public static void main(String[] args) {} }
+JAVA
+  (cd boot && "$BTX" run --main src/main/java/com/example/Main.java -p 1012 -- --profile=dev)
+  assert_ok "selected main port forwarded" grep -Fxq -- "--server.port=1012" boot/.btx-java-argv
+  assert_ok "selected main still receives app args" grep -Fxq -- "--profile=dev" boot/.btx-java-argv
+  assert_ok "selected main class remains selected" grep -Fxq -- "com.example.Main" boot/.btx-java-argv
+}
+
+test_run_port_validation() {
+  mkdir -p proj && echo '<project/>' > proj/pom.xml
+  assert_fail "short port requires a value" bash -c "cd proj && \"$BTX\" run -p"
+  assert_fail "long port requires a value" bash -c "cd proj && \"$BTX\" run --port"
+  assert_fail "port rejects non-numeric values" bash -c "cd proj && \"$BTX\" run --port abc"
+  assert_fail "port rejects zero" bash -c "cd proj && \"$BTX\" run --port 0"
+  assert_fail "port rejects values above 65535" bash -c "cd proj && \"$BTX\" run --port 65536"
+  assert_fail "port rejects signed values" bash -c "cd proj && \"$BTX\" run --port +80"
+  assert_fail "port option cannot be repeated" bash -c "cd proj && \"$BTX\" run --port 8080 -p 9090"
+  assert_fail "port is restricted to run" bash -c "cd proj && \"$BTX\" build --port 8080"
+  assert_fail "port conflicts with application port argument" bash -c "cd proj && \"$BTX\" run --port 8080 -- --server.port=9090"
+  assert_fail "port is not allowed in group mode" bash -c "cd proj && \"$BTX\" run -g --port 8080"
+}
+
 test_spring_boot_comment() {
   mkdir -p boot
   cat > boot/pom.xml <<'POM'
@@ -614,6 +700,11 @@ run_case run_main_validation test_run_main_source_validation
 run_case spring_boot_fast test_spring_boot_no_args
 run_case spring_boot_multiple_mains test_spring_boot_multiple_main_fallback
 run_case spring_boot_args test_spring_boot_with_args
+run_case run_port_override test_run_port_override
+run_case run_port_short test_run_port_short_and_app_args
+run_case run_port_equals test_run_port_equals_form
+run_case run_port_main test_run_port_selected_main
+run_case run_port_validation test_run_port_validation
 run_case spring_boot_comment test_spring_boot_comment
 run_case ambiguous_jars test_ambiguous_jars
 run_case auxiliary_jars test_auxiliary_only

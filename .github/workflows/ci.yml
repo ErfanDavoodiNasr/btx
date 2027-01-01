@@ -83,3 +83,32 @@ jobs:
           fixture=tests/fixtures/multi
           out=$(cd "$fixture" && ../../../btx run -st --main module-b/src/main/java/com/example/Main.java -- reactor-argument)
           printf '%s\n' "$out" | grep -Fqx 'module-b:shared:reactor-argument'
+      - name: btx overrides Spring Boot port without editing config
+        run: |
+          set -euo pipefail
+          fixture=tests/fixtures/spring-boot-port
+          cd "$fixture"
+          run_log=$(mktemp "${TMPDIR:-/tmp}/btx-spring-port.XXXXXX")
+          timeout 60s ../../../btx run -st --port 19101 -- --spring.config.additional-location=file:config/external.yml >"$run_log" 2>&1 &
+          app_pid=$!
+          cleanup() {
+            kill -TERM "$app_pid" 2>/dev/null || true
+            wait "$app_pid" 2>/dev/null || true
+            rm -f "$run_log"
+          }
+          trap cleanup EXIT
+          response=
+          attempt=0
+          while [ "$attempt" -lt 45 ]; do
+            if response=$(curl -fsS http://127.0.0.1:19101/port 2>/dev/null); then
+              break
+            fi
+            attempt=$((attempt + 1))
+            sleep 1
+          done
+          if [ "$response" != "19101" ] \
+            || ! grep -Fxq 'server.port=18080' src/main/resources/application.properties \
+            || ! grep -Fxq '  port: 18082' config/external.yml; then
+            cat "$run_log"
+            exit 1
+          fi

@@ -42,6 +42,8 @@ case $state in
           '-t[Jar directory (default: target/)]:directory:_files -/' \
           '--target-dir[Jar directory (default: target/)]:directory:_files -/' \
           '--main[Java main source file]:source file:_files' \
+          '-p[Override Spring Boot server port]:port' \
+          '--port[Override Spring Boot server port]:port' \
           '-h[Show help]' \
           '--help[Show help]' \
           '-V[Show version]' \

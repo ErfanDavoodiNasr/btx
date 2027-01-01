@@ -29,7 +29,7 @@ usage_install() {
   cat <<'USAGE'
 Usage: install.sh [--version <tag>|--ref <ref>] [--uninstall] [--help]
 
-  --version <tag>  Install a release tag (e.g. v1.1.0). Alias: BTX_VERSION.
+  --version <tag>  Install a release tag (e.g. v1.2.0). Alias: BTX_VERSION.
   --ref <ref>      Install an explicit git ref (branch, tag, or commit).
   --uninstall      Remove user-local btx files and managed shell rc blocks.
   --help           Show this help.
